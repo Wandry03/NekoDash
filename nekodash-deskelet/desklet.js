@@ -2057,6 +2057,8 @@ MintIsland.prototype = {
 
         let shouldRun = !this._removed &&
             !this._paused &&
+            this._media &&
+            this._media.status === "Playing" &&
             (this._page === "Dashboard" || this._page === "Mídia");
 
         if (shouldRun && !this._catTimer) {
@@ -2070,7 +2072,7 @@ MintIsland.prototype = {
             };
             let tick = () => {
                 this._catTimer = 0;
-                if (this._removed || this._paused ||
+                if (this._removed || this._paused || !this._media || this._media.status !== "Playing" ||
                     (this._page !== "Dashboard" && this._page !== "Mídia")) {
                     return GLib.SOURCE_REMOVE;
                 }
@@ -2093,6 +2095,11 @@ MintIsland.prototype = {
         } else if (!shouldRun && this._catTimer) {
             GLib.source_remove(this._catTimer);
             this._catTimer = 0;
+            try { gif.iter = gif.anim.get_iter(null); } catch (e) {}
+            for (let i = 0; i < this._mediaViews.length; i++) {
+                let v = this._mediaViews[i];
+                if (v.page === this._page && v.catArea) v.catArea.queue_repaint();
+            }
         }
     },
 
