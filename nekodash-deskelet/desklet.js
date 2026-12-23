@@ -1210,7 +1210,18 @@ function drawChronoAvatar(cr, w, h, st) {
     }
 
     // Overlays procedurais em Cairo (funcionam tanto no placeholder quanto nos PNGs!)
-    if (state === "thinking" || state === "transcribing" || state === "booting") {
+    if (state === "acting") {
+        // Partículas holográficas sutis subindo do teclado enquanto executa tarefas
+        for (let i = 0; i < 4; i++) {
+            let t = ((phase * 0.65 + i * 0.27) % 1.0);
+            let px = cx - 28 + i * 19 + Math.sin(phase * 2.0 + i) * 3;
+            let py = cy + 84 - t * 24;
+            let alpha = Math.sin(t * Math.PI) * 0.78;
+            setColor(cr, [0.88, 0.94, 1.0], alpha);
+            roundedRect(cr, px - 2.5, py - 1.2, 5.0, 2.4, 1.2);
+            cr.fill();
+        }
+    } else if (state === "thinking" || state === "transcribing" || state === "booting") {
         for (let i = 0; i < 3; i++) {
             let dy = Math.sin(phase * 3.0 - i * 0.9) * 3.5;
             setColor(cr, haloColor, 0.65 + 0.25 * Math.sin(phase * 3.0 - i));
