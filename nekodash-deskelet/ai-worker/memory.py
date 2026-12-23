@@ -114,6 +114,7 @@ def load_config_env() -> dict[str, str]:
         "AGY_MODEL_SMART",
         "AGY_MODEL_SMART_FALLBACK",
         "AGY_QUOTA_LOW_THRESHOLD",
+        "SPOTIFY_DEFAULT_URI",
         "IDLE_TIMEOUT_SEC",
     ]:
         if k in os.environ and os.environ[k] != "":

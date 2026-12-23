@@ -1,7 +1,8 @@
-"""Ações rápidas e confiáveis no PC (Spotify, músicas, aplicativos e volume)."""
+"""Ações rápidas e confiáveis no PC (Spotify, músicas, Brave/abas/sites, Antigravity, apps e volume)."""
 
 from __future__ import annotations
 
+import glob
 import os
 import re
 import shutil
@@ -9,14 +10,40 @@ import subprocess
 import time
 import unicodedata
 import urllib.parse
+from pathlib import Path
+
+import requests
 
 from error_log import log_error
+
+DEFAULT_SPOTIFY_PLAYLIST = "spotify:playlist:37i9dQZF1DWWQRwui0ExPn"
+
+KNOWN_SITES: list[tuple[tuple[str, ...], str, str]] = [
+    (("youtube", "you tube", "iutube"), "https://www.youtube.com", "YouTube"),
+    (("github", "git hub"), "https://github.com", "GitHub"),
+    (("whatsapp", "whats app", "zap"), "https://web.whatsapp.com", "WhatsApp Web"),
+    (("gmail", "e mail", "email"), "https://mail.google.com", "Gmail"),
+    (("chatgpt", "chat gpt"), "https://chatgpt.com", "ChatGPT"),
+    (("twitch",), "https://www.twitch.tv", "Twitch"),
+    (("instagram", "insta"), "https://www.instagram.com", "Instagram"),
+    (("reddit",), "https://www.reddit.com", "Reddit"),
+    (("netflix",), "https://www.netflix.com", "Netflix"),
+    (("prime video", "amazon prime"), "https://www.primevideo.com", "Prime Video"),
+    (("mercado livre",), "https://www.mercadolivre.com.br", "Mercado Livre"),
+    (("google drive", "drive"), "https://drive.google.com", "Google Drive"),
+    (("google docs",), "https://docs.google.com", "Google Docs"),
+    (("discord",), "https://discord.com/app", "Discord"),
+    (("wikipedia", "wikipédia"), "https://pt.wikipedia.org", "Wikipedia"),
+    (("google",), "https://www.google.com", "Google"),
+]
+
+DOMAIN_RE = re.compile(r"\b([a-z0-9-]+\.(?:com(?:\.br)?|org|net|io|dev|app|gov\.br|edu\.br|tv|gg|me))\b", re.IGNORECASE)
 
 
 def _norm(text: str) -> str:
     nfkd = unicodedata.normalize("NFKD", text or "")
     plain = "".join(c for c in nfkd if not unicodedata.combining(c)).lower()
-    return re.sub(r"[^a-z0-9\s]", " ", plain).strip()
+    return re.sub(r"[^a-z0-9\s\.]", " ", plain).strip()
 
 
 def _gui_env() -> dict[str, str]:
@@ -42,27 +69,90 @@ def _launch_detached(cmd: list[str], label: str) -> tuple[bool, str]:
         return False, str(exc)
 
 
+def _find_browser_bin() -> str:
+    for b in ("brave-browser", "brave", "google-chrome", "chromium", "firefox"):
+        p = shutil.which(b)
+        if p:
+            return p
+    return ""
+
+
+def _open_in_brave(url: str = "", label: str = "Brave") -> tuple[str, str, str]:
+    browser = _find_browser_bin()
+    if not browser:
+        log_error("BROWSER", "Nenhum navegador encontrado (brave-browser/firefox)")
+        return "alert", "Não encontrei o Brave ou outro navegador instalado.", "Erro ao abrir navegador"
+
+    if url:
+        cmd = [browser, "--new-tab", url] if "brave" in browser or "chrom" in browser else [browser, "--new-tab", url]
+        ok, err = _launch_detached(cmd, label)
+        if ok:
+            return "proud", f"Prontinho! Abri {label} numa nova aba do Brave.", f"Abrindo {label} no Brave…"
+        return "alert", f"Não consegui abrir {label} no Brave: {err}", f"Erro ao abrir {label}"
+
+    ok, err = _launch_detached([browser, "--new-tab"], "Brave")
+    if ok:
+        return "proud", "Prontinho! Abri uma nova aba no Brave pra você.", "Abrindo aba no Brave…"
+    return "alert", f"Não consegui abrir o Brave agora: {err}", "Erro ao abrir Brave"
+
+
+def _find_antigravity_binary() -> str:
+    direct = shutil.which("antigravity") or shutil.which("antigravity-app")
+    if direct:
+        return direct
+    home = Path.home()
+    candidates = [
+        home / "Downloads" / "Antigravity-x64" / "antigravity-app",
+        home / ".local" / "bin" / "antigravity-app",
+        home / "Applications" / "Antigravity-x64" / "antigravity-app",
+    ]
+    for p in candidates:
+        if p.is_file() and os.access(p, os.X_OK):
+            return str(p)
+    for match in sorted(glob.glob(str(home / "Downloads" / "Antigravity*" / "antigravity-app"))):
+        if os.path.isfile(match) and os.access(match, os.X_OK):
+            return match
+    return ""
+
+
+def open_antigravity() -> tuple[str, str, str]:
+    """Abre ou traz para frente o aplicativo desktop Antigravity."""
+    # Se já estiver rodando, tenta trazer janela para frente via wmctrl
+    try:
+        running = subprocess.run(["pgrep", "-f", "antigravity-app"], capture_output=True, timeout=2).returncode == 0
+    except Exception:
+        running = False
+
+    if running and shutil.which("wmctrl"):
+        res = subprocess.run(["wmctrl", "-a", "Antigravity"], capture_output=True, timeout=2, env=_gui_env())
+        if res.returncode == 0:
+            return "proud", "O Antigravity já estava aberto — trouxe ele pra frente pra você!", "Focando Antigravity…"
+
+    binary = _find_antigravity_binary()
+    if not binary:
+        log_error("ANTIGRAVITY", "Executável antigravity-app não encontrado")
+        return "alert", "Não encontrei o executável do Antigravity no computador.", "Antigravity não encontrado"
+
+    ok, err = _launch_detached([binary], "Antigravity")
+    if ok:
+        return "proud", "Prontinho! Já abri o Antigravity pra você.", "Abrindo Antigravity…"
+    return "alert", f"Não consegui abrir o Antigravity: {err}", "Erro ao abrir Antigravity"
+
+
 def _spotify_is_running() -> bool:
     try:
-        res = subprocess.run(["pgrep", "-x", "spotify"], capture_output=True, timeout=2)
-        if res.returncode == 0:
+        if subprocess.run(["pgrep", "-x", "spotify"], capture_output=True, timeout=2).returncode == 0:
             return True
-        res2 = subprocess.run(["playerctl", "-p", "spotify", "status"], capture_output=True, timeout=2)
-        return res2.returncode == 0
+        return subprocess.run(["playerctl", "-p", "spotify", "status"], capture_output=True, timeout=2).returncode == 0
     except Exception:
         return False
 
 
-def _wait_spotify_mpris(timeout_sec: float = 9.0) -> bool:
+def _wait_spotify_mpris(timeout_sec: float = 12.0) -> bool:
     deadline = time.monotonic() + timeout_sec
     while time.monotonic() < deadline:
         try:
-            res = subprocess.run(
-                ["playerctl", "-p", "spotify", "status"],
-                capture_output=True,
-                text=True,
-                timeout=2,
-            )
+            res = subprocess.run(["playerctl", "-p", "spotify", "status"], capture_output=True, text=True, timeout=2)
             if res.returncode == 0:
                 return True
         except Exception:
@@ -71,15 +161,111 @@ def _wait_spotify_mpris(timeout_sec: float = 9.0) -> bool:
     return False
 
 
-def open_spotify(search_query: str = "", auto_play: bool = False) -> tuple[str, str]:
-    """Abre o Spotify desacoplado e opcionalmente toca ou busca uma música/artista."""
+def _spotify_dbus_open_uri(uri: str) -> bool:
+    """Chama MPRIS OpenUri direto no Spotify via D-Bus (inicia música mesmo estando em Stopped!)."""
+    if not uri or not shutil.which("dbus-send"):
+        return False
+    try:
+        res = subprocess.run(
+            [
+                "dbus-send",
+                "--print-reply",
+                "--dest=org.mpris.MediaPlayer2.spotify",
+                "/org/mpris/MediaPlayer2",
+                "org.mpris.MediaPlayer2.Player.OpenUri",
+                f"string:{uri}",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=4,
+            env=_gui_env(),
+        )
+        if res.returncode == 0:
+            return True
+        log_error("SPOTIFY", f"D-Bus OpenUri falhou para {uri}", details=res.stderr)
+    except Exception as exc:
+        log_error("SPOTIFY", f"Exceção no D-Bus OpenUri ({uri})", exc=exc)
+    return False
+
+
+def _lookup_spotify_uri_wikidata(query: str) -> str:
+    """Resolve artista/álbum/faixa para URI real do Spotify via Wikidata (gratuito, sem chave)."""
+    headers = {"User-Agent": "NekoDashChrono/1.1 (Linux desktop assistant)"}
+    try:
+        r = requests.get(
+            "https://www.wikidata.org/w/api.php",
+            params={"action": "wbsearchentities", "search": query, "language": "pt", "format": "json", "limit": 5},
+            headers=headers,
+            timeout=4,
+        )
+        ids = [e["id"] for e in (r.json().get("search") or [])]
+        if not ids:
+            return ""
+        r2 = requests.get(
+            "https://www.wikidata.org/w/api.php",
+            params={"action": "wbgetentities", "ids": "|".join(ids), "props": "claims", "format": "json"},
+            headers=headers,
+            timeout=4,
+        )
+        entities = r2.json().get("entities") or {}
+        for qid in ids:
+            claims = (entities.get(qid) or {}).get("claims") or {}
+            for prop, kind in (("P2207", "track"), ("P1902", "artist"), ("P2205", "album")):
+                if prop in claims:
+                    val = claims[prop][0].get("mainsnak", {}).get("datavalue", {}).get("value")
+                    if isinstance(val, str) and len(val) >= 15:
+                        return f"spotify:{kind}:{val}"
+    except Exception as exc:
+        log_error("SPOTIFY", f"Lookup Wikidata falhou para '{query}'", exc=exc)
+    return ""
+
+
+def _resolve_spotify_uri(query: str) -> str:
+    """Tenta Wikidata direto e, se não achar, resolve artista pelo iTunes -> Wikidata."""
+    uri = _lookup_spotify_uri_wikidata(query)
+    if uri:
+        return uri
+    try:
+        r = requests.get(
+            "https://itunes.apple.com/search",
+            params={"term": query, "media": "music", "entity": "song", "limit": 1, "country": "BR"},
+            timeout=4,
+        )
+        results = r.json().get("results") or []
+        if results and results[0].get("artistName"):
+            artist = str(results[0]["artistName"])
+            uri = _lookup_spotify_uri_wikidata(artist)
+            if uri:
+                return uri
+    except Exception as exc:
+        log_error("SPOTIFY", f"Fallback iTunes falhou para '{query}'", exc=exc)
+    return ""
+
+
+def _find_youtube_first_video(query: str) -> str:
+    try:
+        headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36"}
+        r = requests.get(
+            "https://www.youtube.com/results",
+            params={"search_query": query},
+            headers=headers,
+            timeout=5,
+        )
+        m = re.search(r'"videoId":"([A-Za-z0-9_-]{11})"', r.text)
+        if m:
+            return f"https://www.youtube.com/watch?v={m.group(1)}"
+    except Exception as exc:
+        log_error("YOUTUBE", f"Busca YouTube falhou para '{query}'", exc=exc)
+    return "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(query)
+
+
+def open_spotify(search_query: str = "", auto_play: bool = False, default_uri: str = "") -> tuple[str, str]:
+    """Abre o Spotify desacoplado e inicia reprodução real via MPRIS / D-Bus OpenUri."""
     spotify_bin = shutil.which("spotify")
     use_flatpak = False
     if not spotify_bin:
-        # Fallback caso esteja em Flatpak
         try:
-            fp = subprocess.run(["flatpak", "info", "com.spotify.Client"], capture_output=True, timeout=3)
-            if fp.returncode == 0:
+            if subprocess.run(["flatpak", "info", "com.spotify.Client"], capture_output=True, timeout=3).returncode == 0:
                 use_flatpak = True
         except Exception:
             pass
@@ -89,40 +275,54 @@ def open_spotify(search_query: str = "", auto_play: bool = False) -> tuple[str, 
         return "alert", "Não encontrei o Spotify instalado no computador."
 
     already_open = _spotify_is_running()
-
-    if search_query:
-        uri = "spotify:search:" + urllib.parse.quote(search_query)
-        cmd = (["flatpak", "run", "com.spotify.Client", uri] if use_flatpak else [spotify_bin, uri])
-        ok, err = _launch_detached(cmd, "Spotify (busca)")
-        if not ok:
-            return "alert", f"Tentei abrir o Spotify, mas deu erro: {err}"
-        if auto_play and _wait_spotify_mpris(7.0 if not already_open else 2.5):
-            # Também garante reprodução se já houver fila ou música pronta
-            subprocess.run(["playerctl", "-p", "spotify", "play"], capture_output=True, timeout=3)
-        return "proud", f"Prontinho! Abri o Spotify pesquisando {search_query} pra você."
-
     if not already_open:
         cmd = ["flatpak", "run", "com.spotify.Client"] if use_flatpak else [spotify_bin]
         ok, err = _launch_detached(cmd, "Spotify")
         if not ok:
             return "alert", f"Não consegui abrir o Spotify agora: {err}"
 
-    if auto_play:
-        if _wait_spotify_mpris(9.0 if not already_open else 2.0):
-            res = subprocess.run(
-                ["playerctl", "-p", "spotify", "play"],
-                capture_output=True,
-                text=True,
-                timeout=3,
-            )
-            if res.returncode == 0:
-                return "proud", "Pronto! Abri o Spotify e coloquei a música pra tocar."
-            log_error("SPOTIFY", "playerctl play falhou", details=res.stderr)
-        else:
-            log_error("SPOTIFY", "Spotify abriu mas MPRIS não respondeu em 9s")
-        return "happy", "Abri o Spotify pra você! Assim que terminar de carregar, é só dar play."
+    if not auto_play and not search_query:
+        return "proud", "Prontinho! Já abri o Spotify pra você."
 
-    return "proud", "Prontinho! Já abri o Spotify pra você."
+    mpris_ready = _wait_spotify_mpris(12.0 if not already_open else 2.5)
+    if not mpris_ready:
+        log_error("SPOTIFY", "Spotify abriu mas MPRIS não respondeu a tempo")
+        return "alert", "Abri o Spotify, mas ele demorou pra responder. Tenta pedir pra tocar de novo em alguns segundos."
+
+    # Caso 1: pediu uma música/artista específico
+    if search_query:
+        uri = _resolve_spotify_uri(search_query)
+        if uri and _spotify_dbus_open_uri(uri):
+            return "proud", f"Prontinho! Coloquei {search_query} pra tocar no Spotify."
+        # Se não encontrou URI direto, abre busca no Spotify
+        search_uri = "spotify:search:" + urllib.parse.quote(search_query)
+        cmd = (["flatpak", "run", "com.spotify.Client", search_uri] if use_flatpak else [spotify_bin, search_uri])
+        _launch_detached(cmd, "Spotify (busca)")
+        return "happy", f"Abri a busca de {search_query} no Spotify pra você escolher a faixa!"
+
+    # Caso 2: pediu para tocar música genérica ("coloca uma música")
+    status = ""
+    try:
+        res = subprocess.run(["playerctl", "-p", "spotify", "status"], capture_output=True, text=True, timeout=2)
+        status = (res.stdout or "").strip().lower()
+    except Exception:
+        pass
+
+    if status == "playing":
+        return "happy", "O Spotify já está tocando!"
+
+    if status == "paused":
+        res = subprocess.run(["playerctl", "-p", "spotify", "play"], capture_output=True, text=True, timeout=3)
+        if res.returncode == 0:
+            return "proud", "Prontinho! Dei play na sua música no Spotify."
+
+    # Spotify recém-aberto fica em "Stopped" sem faixa carregada -> OpenUri toca na hora!
+    fallback_uri = (default_uri or os.environ.get("SPOTIFY_DEFAULT_URI") or DEFAULT_SPOTIFY_PLAYLIST).strip()
+    if _spotify_dbus_open_uri(fallback_uri):
+        return "proud", "Prontinho! Coloquei uma playlist pra tocar no Spotify."
+
+    log_error("SPOTIFY", f"Não foi possível iniciar reprodução (status={status!r})")
+    return "alert", "Abri o Spotify, mas não consegui dar play automático agora."
 
 
 def _playerctl_cmd(args: list[str], success_msg: str) -> tuple[str, str]:
@@ -161,8 +361,6 @@ def _volume_adjust(delta: str, msg: str) -> tuple[str, str]:
 
 
 APP_CATALOG: list[tuple[tuple[str, ...], list[str], str]] = [
-    (("brave", "navegador", "browser"), ["brave-browser"], "Brave"),
-    (("firefox",), ["firefox"], "Firefox"),
     (("terminal",), ["gnome-terminal"], "Terminal"),
     (("arquivos", "gerenciador de arquivos", "nemo", "pastas"), ["nemo"], "Arquivos"),
     (("calculadora",), ["gnome-calculator"], "Calculadora"),
@@ -170,19 +368,16 @@ APP_CATALOG: list[tuple[tuple[str, ...], list[str], str]] = [
 ]
 
 
-def _extract_music_query(text_orig: str, text_norm: str) -> str:
-    """Extrai o nome da música/artista em frases como 'toca Leandro e Leonardo'."""
+def _extract_music_query(text_orig: str) -> str:
     patterns = [
-        r"(?:toca|toque|tocar|coloca|coloque|colocar|bota|ponha|põe)\s+(?:a\s+m[uú]sica\s+|o\s+som\s+|a[ií]\s+)?(?:do\s+|da\s+|de\s+|o\s+|a\s+)?(.+)",
+        r"(?:toca|toque|tocar|coloca|coloque|colocar|bota|ponha|p[õo]e)\s+(?:a\s+m[uú]sica\s+|o\s+som\s+|a[ií]\s+)?(?:do\s+|da\s+|de\s+|o\s+|a\s+)?(.+)",
     ]
     for pat in patterns:
         m = re.search(pat, text_orig, re.IGNORECASE)
         if m:
             cand = m.group(1).strip(" .,!?")
-            low = _norm(cand)
-            # Remove caudas educadas e referências genéricas
             cand = re.sub(
-                r"\b(no\s+spotify|pelo\s+spotify|pra\s+mim|pra\s+gente|por\s+favor|por\s+gentileza|a[ií]|agora)\b",
+                r"\b(no\s+spotify|pelo\s+spotify|no\s+youtube|no\s+brave|no\s+navegador|pra\s+mim|pra\s+gente|pra\s+tocar|para\s+tocar|por\s+favor|por\s+gentileza|a[ií]|agora)\b",
                 "",
                 cand,
                 flags=re.IGNORECASE,
@@ -190,45 +385,108 @@ def _extract_music_query(text_orig: str, text_norm: str) -> str:
             low2 = _norm(cand)
             if low2 and low2 not in {
                 "uma musica", "musica", "um som", "som", "algo", "alguma coisa",
-                "alguma musica", "ele", "ela", "spotify", "play",
+                "alguma musica", "ele", "ela", "spotify", "play", "pra tocar",
             }:
                 return cand
     return ""
 
 
-def try_handle_local_action(user_text: str) -> tuple[str, str, str] | None:
-    """Tenta resolver ações rápidas de mídia/apps localmente (0 tokens e 100% desacoplado).
+def _extract_search_query(text_orig: str) -> str:
+    m = re.search(
+        r"(?:pesquisa|pesquise|pesquisar|busca|busque|buscar|procura|procure|procurar)\s+(?:sobre\s+|por\s+)?(.+)",
+        text_orig,
+        re.IGNORECASE,
+    )
+    if not m:
+        return ""
+    q = m.group(1).strip(" .,!?")
+    q = re.sub(
+        r"\b(no\s+google|no\s+brave|no\s+navegador|no\s+youtube|na\s+internet|pra\s+mim|por\s+favor)\b",
+        "",
+        q,
+        flags=re.IGNORECASE,
+    ).strip(" .,!?")
+    return q
 
-    Retorna `(mood, resposta_falada, resumo_acao)` ou `None` para seguir ao `agy`.
-    """
+
+def try_handle_local_action(user_text: str, config: dict[str, str] | None = None) -> tuple[str, str, str] | None:
+    """Resolve ações rápidas de apps, Brave (abas/sites), Antigravity e Spotify localmente (0 tokens)."""
     norm = _norm(user_text)
     if not norm:
         return None
+    cfg = config or {}
+    default_sp = cfg.get("SPOTIFY_DEFAULT_URI", DEFAULT_SPOTIFY_PLAYLIST)
 
-    # 1. Spotify (abrir e/ou tocar música)
+    wants_open = bool(re.search(r"\b(abre|abrir|abra|inicia|iniciar|executa|executar|entra|entrar|acessa|acessar)\b", norm))
+    wants_browser = any(w in norm for w in ("navegador", "brave", "aba", "site"))
+
+    # 1. Antigravity
+    if any(w in norm for w in ("antigravity", "anti gravity", "antigravidade", "antigravit", "antigrav")) and (
+        wants_open or "foca" in norm or "mostra" in norm
+    ):
+        return open_antigravity()
+
+    # 2. Spotify no navegador explicitamente ("abre spotify no navegador / brave")
+    if ("spotify" in norm or "espotifai" in norm) and wants_browser:
+        return _open_in_brave("https://open.spotify.com", "Spotify Web")
+
+    # 3. Pesquisar no YouTube / Google / Brave
+    search_q = _extract_search_query(user_text)
+    if search_q and (wants_browser or "youtube" in norm or "google" in norm):
+        if "youtube" in norm:
+            url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(search_q)
+            return _open_in_brave(url, f"pesquisa '{search_q}' no YouTube")
+        url = "https://www.google.com/search?q=" + urllib.parse.quote_plus(search_q)
+        return _open_in_brave(url, f"pesquisa '{search_q}' no Google")
+
+    # 4. Tocar música no YouTube explicitamente
+    if "youtube" in norm and re.search(r"\b(toca|toque|tocar|coloca|colocar|bota)\b", norm):
+        mq = _extract_music_query(user_text)
+        if mq:
+            url = _find_youtube_first_video(mq)
+            return _open_in_brave(url, f"{mq} no YouTube")
+        return _open_in_brave("https://www.youtube.com", "YouTube")
+
+    # 5. Abrir sites / domínios / abas no Brave
+    if wants_open or wants_browser:
+        # Domínio explícito (ex: "abre globo.com", "abre o site tabnews.com.br")
+        dm = DOMAIN_RE.search(user_text)
+        if dm:
+            domain = dm.group(1).lower()
+            return _open_in_brave("https://" + domain, domain)
+
+        # Sites conhecidos (ex: "abre o youtube", "abre o github no brave", "abre o whatsapp")
+        for keywords, url, label in KNOWN_SITES:
+            if any(k in norm for k in keywords):
+                return _open_in_brave(url, label)
+
+        # Nova aba / abrir Brave
+        if any(w in norm for w in ("brave", "navegador", "nova aba", "outra aba")):
+            return _open_in_brave("", "Brave")
+
+    # 6. Spotify desktop (abrir e/ou tocar música real via D-Bus OpenUri)
     wants_spotify = "spotify" in norm or "espotifai" in norm
-    wants_play = any(w in norm for w in ("toca", "toque", "tocar", "coloca", "colocar", "bota", "play", "musica", "som"))
-    wants_open = any(w in norm for w in ("abre", "abrir", "abra", "inicia", "iniciar", "executa"))
+    wants_play = bool(re.search(r"\b(toca|toque|tocar|coloca|coloque|colocar|bota|play|musica|som)\b", norm))
 
     if wants_spotify and (wants_open or wants_play):
-        query = _extract_music_query(user_text, norm)
-        mood, reply = open_spotify(search_query=query, auto_play=wants_play)
-        action = f"Abrindo Spotify{': ' + query if query else ''}…"
+        query = _extract_music_query(user_text)
+        mood, reply = open_spotify(search_query=query, auto_play=wants_play, default_uri=default_sp)
+        action = f"Spotify: {query}" if query else ("Tocando no Spotify…" if wants_play else "Abrindo Spotify…")
         return mood, reply, action
 
-    # Pediu para tocar uma música/artista específico (ex: "toca Leandro e Leonardo")
-    if re.search(r"\b(toca|toque|tocar|coloca|colocar|bota)\b", norm) and not any(
-        w in norm for w in ("nota", "arquivo", "lembrete", "texto", "pasta")
+    # Pediu para tocar música/artista (sem citar YouTube/nota/arquivo)
+    if re.search(r"\b(toca|toque|tocar|coloca|coloque|colocar|bota)\b", norm) and not any(
+        w in norm for w in ("nota", "arquivo", "lembrete", "texto", "pasta", "modelo", "claude", "cloud", "hydrogen", "carbon", "neon")
     ):
-        query = _extract_music_query(user_text, norm)
+        query = _extract_music_query(user_text)
         if query:
-            mood, reply = open_spotify(search_query=query, auto_play=True)
-            return mood, reply, f"Buscando '{query}' no Spotify…"
+            mood, reply = open_spotify(search_query=query, auto_play=True, default_uri=default_sp)
+            return mood, reply, f"Tocando '{query}' no Spotify…"
         if "musica" in norm or "som" in norm:
-            mood, reply = open_spotify(search_query="", auto_play=True)
+            mood, reply = open_spotify(search_query="", auto_play=True, default_uri=default_sp)
             return mood, reply, "Tocando música no Spotify…"
 
-    # 2. Controles rápidos de reprodução
+    # 7. Controles rápidos de reprodução
     if re.search(r"\b(pausa|pause|pausar|para a musica|parar a musica)\b", norm):
         mood, reply = _playerctl_cmd(["pause"], "Pausei a música pra você.")
         return mood, reply, "Pausando música…"
@@ -245,7 +503,7 @@ def try_handle_local_action(user_text: str) -> tuple[str, str, str] | None:
         mood, reply = _playerctl_cmd(["previous"], "Voltei pra música anterior.")
         return mood, reply, "Voltando faixa…"
 
-    # 3. Volume rápido
+    # 8. Volume rápido
     if re.search(r"\b(aumenta|aumentar|sobe|subir)\b.*\bvolume\b", norm):
         mood, reply = _volume_adjust("+10%", "Aumentei um pouco o volume.")
         return mood, reply, "Aumentando volume (+10%)…"
@@ -254,7 +512,7 @@ def try_handle_local_action(user_text: str) -> tuple[str, str, str] | None:
         mood, reply = _volume_adjust("-10%", "Abaixei um pouco o volume.")
         return mood, reply, "Abaixando volume (-10%)…"
 
-    # 4. Abrir outros aplicativos conhecidos
+    # 9. Outros apps desktop conhecidos
     if wants_open:
         for keywords, cmd, label in APP_CATALOG:
             if any(k in norm for k in keywords):

@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 import unicodedata
+import uuid
 from pathlib import Path
 
 WORKER_DIR = Path(__file__).resolve().parent
@@ -130,10 +131,13 @@ def is_chrono_active() -> bool:
 
 
 def send_nekodash_action(action: str) -> None:
-    """Escreve atomicamente em ~/.cache/nekodash-ai/cmd.json para o extension.js reagir."""
+    """Escreve atomicamente em ~/.cache/nekodash-ai/cmd.json com UUID único (imune a salto de relógio NTP)."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     tmp = CACHE_DIR / ".cmd.json.tmp"
-    payload = json.dumps({"action": action, "ts": time.time()}, ensure_ascii=False)
+    payload = json.dumps(
+        {"action": action, "id": uuid.uuid4().hex, "ts": time.time()},
+        ensure_ascii=False,
+    )
     tmp.write_text(payload + "\n", encoding="utf-8")
     os.replace(tmp, CMD_FILE_PATH)
     log_wake(f"Comando enviado ao NekoDash: {action}")

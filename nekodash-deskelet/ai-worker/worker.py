@@ -35,7 +35,7 @@ from memory import (
     mark_boot_greeted,
     save_today_conversation_id,
 )
-from model_router import ModelRouter, short_model_name
+from model_router import ModelRouter, parse_model_switch_command, short_model_name
 from stt import preload_local_whisper, transcribe_wav, unload_local_whisper
 from pc_actions import try_handle_local_action
 from tts import speak_text
@@ -295,13 +295,48 @@ class ChronoWorker:
                 emit({"event": "done"})
             return
 
+        # Troca de modelo por voz (0 tokens, atualiza o pill da UI imediatamente!)
+        model_cmd = parse_model_switch_command(user_text)
+        if model_cmd is not None:
+            target_model, spoken_label = model_cmd
+            with self.state_lock:
+                self.busy = True
+            try:
+                emit({"event": "transcript", "role": "user", "text": user_text})
+                if target_model == "auto":
+                    self.router.set_auto_mode()
+                    chosen, reason, quota = self.router.choose_model("oi")
+                    self.agy.set_model(chosen)
+                    self._emit_model_info(chosen, "auto", quota)
+                    reply_text = "Fechado! Voltei para o roteamento automático de modelos."
+                else:
+                    self.router.set_manual_model(target_model)
+                    self.agy.set_model(target_model)
+                    self._emit_model_info(target_model, "manual")
+                    reply_text = f"Prontinho! Troquei para {spoken_label}."
+                log_debug(f"Troca de modelo por voz -> {target_model}")
+                shown = False
+                def _show_sw() -> None:
+                    nonlocal shown
+                    if not shown:
+                        shown = True
+                        emit({"event": "transcript", "role": "assistant", "text": reply_text})
+                self._speak(reply_text, mood="proud", on_audio_start=_show_sw)
+                if not shown:
+                    _show_sw()
+            finally:
+                with self.state_lock:
+                    self.busy = False
+                emit({"event": "done"})
+            return
+
         with self.state_lock:
             self.busy = True
 
-        # Ações rápidas locais (Spotify, músicas, apps GUI desacoplados, volume — 0 tokens!)
+        # Ações rápidas locais (Spotify, músicas, Brave/sites, Antigravity, volume — 0 tokens!)
         local_res = None
         try:
-            local_res = try_handle_local_action(user_text)
+            local_res = try_handle_local_action(user_text, self.config)
         except Exception as exc:
             log_error("PC_ACTION", f"Erro ao executar ação local para: {user_text}", exc=exc)
 

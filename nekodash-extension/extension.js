@@ -21,7 +21,7 @@ let _panelWidth = PANEL_OUTER_WIDTH;
 
 let _cmdMonitor = null;
 let _cmdMonitorSig = 0;
-let _lastCmdTs = Date.now() / 1000;
+let _lastCmdId = "";
 let _wakeProc = null;
 
 function _configDir() {
@@ -132,6 +132,19 @@ function _setWakeEnabled(enabled) {
     return !!enabled;
 }
 
+function _seedLastCmdId() {
+    try {
+        let path = _cmdFilePath();
+        if (!GLib.file_test(path, GLib.FileTest.EXISTS)) return;
+        let [ok, bytes] = GLib.file_get_contents(path);
+        if (!ok || !bytes) return;
+        let parsed = JSON.parse(ByteArray.toString(bytes).trim());
+        if (parsed) {
+            _lastCmdId = String(parsed.id || parsed.ts || "");
+        }
+    } catch (e) {}
+}
+
 function _handleCmdFile() {
     try {
         let path = _cmdFilePath();
@@ -140,9 +153,10 @@ function _handleCmdFile() {
         if (!ok || !bytes) return;
         let parsed = JSON.parse(ByteArray.toString(bytes).trim());
         if (!parsed || !parsed.action) return;
-        let ts = Number(parsed.ts) || 0;
-        if (ts <= _lastCmdTs) return;
-        _lastCmdTs = ts;
+        // Deduplica por UUID único (100% imune a saltos de relógio NTP após reiniciar o PC!)
+        let cmdId = String(parsed.id || parsed.ts || "");
+        if (!cmdId || cmdId === _lastCmdId) return;
+        _lastCmdId = cmdId;
 
         if (parsed.action === "wake") {
             openPanel("Chrono");
@@ -200,7 +214,7 @@ function _setStageTextFocus(active) {
 function init(metadata) {}
 
 function enable() {
-    _lastCmdTs = Date.now() / 1000;
+    _seedLastCmdId();
     Main.keybindingManager.addHotKey(HOTKEY_ID, HOTKEY, () => togglePanel());
     _keyHandler = global.stage.connect("key-press-event", (stage, event) => {
         if (!_isOpen || !_panel) return Clutter.EVENT_PROPAGATE;

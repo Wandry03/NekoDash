@@ -97,6 +97,51 @@ def classify_complexity(user_text: str) -> str:
     return "simple"
 
 
+def parse_model_switch_command(user_text: str) -> tuple[str, str] | None:
+    """Detecta pedidos de voz para trocar o modelo da IA manualmente ou voltar ao automático.
+
+    Retorna `(modo_ou_modelo, rotulo_falado)` onde modo_ou_modelo é `'auto'` ou o nome completo
+    do modelo do `agy`, ou `None` se a frase não for uma troca de modelo.
+    """
+    norm = _norm(user_text).replace("?", " ")
+    if not norm:
+        return None
+
+    wants_switch = bool(
+        re.search(
+            r"\b(troca|troque|trocar|muda|mude|mudar|coloca|coloque|colocar|usa|use|usar|ativa|ative|ativar|volta|volte|voltar|passa|passe|passar|define|definir|altera|alterar|bota)\b",
+            norm,
+        )
+    )
+    mentions_model = any(
+        w in norm
+        for w in (
+            "modelo", "ia", "claude", "cloud", "claudio", "claud", "sonnet", "sonet",
+            "opus", "hydrogen", "hidrogenio", "hidrogen", "helium", "helio",
+            "carbon", "carbono", "neon", "automatico", "roteamento",
+        )
+    )
+    if not (wants_switch and mentions_model):
+        return None
+
+    if any(w in norm for w in ("automatico", "automatica", "roteamento", "padrao")):
+        return "auto", "o modo automático"
+
+    if any(w in norm for w in ("opus",)):
+        return "Claude Opus 5.5 (Low)", "o Claude Opus"
+    if any(w in norm for w in ("claude", "cloud", "claudio", "claud", "sonnet", "sonet")):
+        return "Claude Sonnet 5.5 (Low)", "o Claude Sonnet"
+    if any(w in norm for w in ("carbon", "carbono")):
+        return "Gemini Carbon (Low)", "o Gemini Carbon"
+    if any(w in norm for w in ("neon",)):
+        return "Gemini Neon (Low)", "o Gemini Neon"
+    if any(w in norm for w in ("helium", "helio")):
+        return "Gemini Helium (Low)", "o Gemini Helium"
+    if any(w in norm for w in ("hydrogen", "hidrogenio", "hidrogen", "mais leve", "economico", "menor")):
+        return "Gemini Hydrogen (Low)", "o Gemini Hydrogen"
+    return None
+
+
 def short_model_name(model: str) -> str:
     m = (model or "").strip()
     low = m.lower()
@@ -133,6 +178,14 @@ class ModelRouter:
         self._quota = QuotaSnapshot()
         self._lock = threading.Lock()
         self._refreshing = False
+        self.manual_model: str = ""  # Se preenchido, fixa este modelo até o usuário voltar ao automático
+
+    def set_manual_model(self, model_name: str) -> None:
+        self.manual_model = (model_name or "").strip()
+
+    def set_auto_mode(self) -> None:
+        self.manual_model = ""
+        self.enabled = True
 
     def current_quota(self) -> QuotaSnapshot:
         with self._lock:
@@ -167,7 +220,7 @@ class ModelRouter:
         if not binary:
             return self.current_quota()
         try:
-            res = subprocess.run([binary, "usage"], capture_output=True, text=True, timeout=12)
+            res = subprocess.run([binary, "usage"], capture_output=True, text=True, timeout=22)
             text = (res.stdout or "") + "\n" + (res.stderr or "")
             g_w = GEMINI_WEEKLY_RE.search(text)
             g_5 = GEMINI_5H_RE.search(text)
@@ -198,6 +251,9 @@ class ModelRouter:
         # Atualiza cota em background se estiver expirada (nunca bloqueia a fala!)
         self.refresh_quota_async(force=False)
         q = self.current_quota()
+
+        if self.manual_model:
+            return self.manual_model, "manual", q
 
         if not self.enabled:
             return self.fast_model, "fixo", q
