@@ -56,7 +56,14 @@ const THEME = {
     }
 };
 
-const PAGES = ["Dashboard", "Mídia", "Desempenho", "Clima"];
+const PAGES = ["Dashboard", "Mídia", "Desempenho", "Chrono"];
+const AI_ANIM_FRAME_MS = 60;
+const AI_MAX_MESSAGES = 30;
+const AI_SPRITE_NAMES = [
+    "idle", "blink", "idle_fidget", "listening", "thinking",
+    "talk_half", "talk_open", "working_1", "working_2",
+    "happy", "proud", "curious", "surprised", "alert"
+];
 const MEDIA_SEP = "@@MI@@";
 const MEDIA_EMPTY = { title: "", artist: "", album: "", status: "", position: 0, duration: 0, artUrl: "", player: "" };
 
@@ -307,13 +314,14 @@ function drawingArea(width, height, drawFn) {
 }
 
 function attachHoverOpacity(actor, normalOpacity, hoverOpacity) {
+    actor._baseOpacity = normalOpacity;
     actor.opacity = normalOpacity;
     actor.connect("enter-event", () => {
         actor.opacity = hoverOpacity;
         return Clutter.EVENT_PROPAGATE;
     });
     actor.connect("leave-event", () => {
-        actor.opacity = normalOpacity;
+        actor.opacity = actor._baseOpacity;
         return Clutter.EVENT_PROPAGATE;
     });
 }
@@ -405,8 +413,18 @@ function drawTabIcon(cr, w, h, name, active) {
         cr.arc(cx, cy + 2.5, 1.3, 0, Math.PI * 2);
         cr.fill();
     } else {
-        drawCloudPath(cr, cx, cy + 1.0, 0.25);
+        // Ícone Chrono (estrela 4 pontas + faísca)
+        cr.newPath();
+        cr.moveTo(cx, cy - 7.0);
+        cr.curveTo(cx, cy - 1.5, cx + 1.5, cy, cx + 6.6, cy);
+        cr.curveTo(cx + 1.5, cy, cx, cy + 1.5, cx, cy + 7.0);
+        cr.curveTo(cx, cy + 1.5, cx - 1.5, cy, cx - 6.6, cy);
+        cr.curveTo(cx - 1.5, cy, cx, cy - 1.5, cx, cy - 7.0);
+        cr.closePath();
         cr.stroke();
+        cr.newPath();
+        cr.arc(cx + 5.8, cy - 5.2, 1.3, 0, Math.PI * 2);
+        cr.fill();
     }
 }
 
@@ -955,6 +973,312 @@ function drawSparkline(cr, w, h, rxHist, txHist) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Chrono — Avatar PNGTuber + Animação Procedural em Cairo + Ondas de Voz
+// ─────────────────────────────────────────────────────────────────────────────
+
+function loadChronoSprites(assetDir) {
+    let sprites = {};
+    if (!assetDir) return sprites;
+    let dir = GLib.build_filenamev([assetDir, "assets", "ai-avatar"]);
+    if (!GLib.file_test(dir, GLib.FileTest.IS_DIR)) return sprites;
+    for (let i = 0; i < AI_SPRITE_NAMES.length; i++) {
+        let name = AI_SPRITE_NAMES[i];
+        let p = GLib.build_filenamev([dir, name + ".png"]);
+        if (GLib.file_test(p, GLib.FileTest.EXISTS)) {
+            try {
+                sprites[name] = scaleCoverPixbuf(p, 204);
+            } catch (e) {}
+        }
+    }
+    return sprites;
+}
+
+function selectChronoSprite(sprites, state, mood, rms, isBlinking, isFidgeting, phase) {
+    if (!sprites || !sprites.idle) return null;
+    if (state === "acting") {
+        let frame = Math.floor(phase * 2.2) % 2 === 0 ? "working_1" : "working_2";
+        return sprites[frame] || sprites.working_1 || sprites.thinking || sprites.idle;
+    }
+    if (state === "thinking" || state === "transcribing" || state === "booting") {
+        return sprites.thinking || sprites.idle;
+    }
+    if (state === "listening") {
+        return isBlinking ? (sprites.blink || sprites.listening || sprites.idle) : (sprites.listening || sprites.idle);
+    }
+    if (state === "error") {
+        return sprites.alert || sprites.idle;
+    }
+    if (state === "speaking") {
+        if (rms > 0.24 && sprites.talk_open) return sprites.talk_open;
+        if (rms > 0.07 && sprites.talk_half) return sprites.talk_half;
+        if (isBlinking && sprites.blink) return sprites.blink;
+        return sprites[mood] || sprites.idle;
+    }
+    if (isBlinking && sprites.blink) return sprites.blink;
+    if (isFidgeting && sprites.idle_fidget) return sprites.idle_fidget;
+    if (mood && mood !== "neutral" && sprites[mood]) return sprites[mood];
+    return sprites.idle;
+}
+
+function drawChronoAvatar(cr, w, h, st) {
+    let cx = w / 2;
+    let cy = h / 2 + 4;
+    let phase = st.phase || 0;
+    let rms = st.smoothRms || 0;
+    let state = st.state || "offline";
+    let mood = st.mood || "neutral";
+    let now = Date.now();
+    let isBlinking = now < (st.blinkUntil || 0);
+    let isFidgeting = state === "idle" && now < (st.fidgetUntil || 0);
+
+    // Respiração suave + bounce sutil durante a fala
+    let breathe = state === "offline" ? 0 : Math.sin(phase * 0.9) * 2.8;
+    let talkBounce = state === "speaking" ? -rms * 5.5 : 0;
+    let listenPulse = state === "listening" ? rms * 6.0 : 0;
+
+    // Halo de fundo reativo ao estado
+    let haloR = 76 + listenPulse + (state === "speaking" ? rms * 5.0 : 0);
+    let haloColor = THEME.rgb.accent;
+    let haloAlpha = 0.08;
+    if (state === "listening") { haloColor = [0.46, 0.84, 0.68]; haloAlpha = 0.14 + rms * 0.18; }
+    else if (state === "speaking") { haloColor = [0.76, 0.72, 0.96]; haloAlpha = 0.13 + rms * 0.18; }
+    else if (state === "acting") { haloColor = [0.95, 0.76, 0.44]; haloAlpha = 0.14; }
+    else if (state === "thinking" || state === "transcribing" || state === "booting") { haloColor = [0.64, 0.78, 0.96]; haloAlpha = 0.12 + 0.04 * Math.sin(phase * 2.4); }
+    else if (state === "error") { haloColor = [0.92, 0.42, 0.46]; haloAlpha = 0.16; }
+
+    setColor(cr, haloColor, haloAlpha);
+    cr.newPath();
+    cr.arc(cx, cy + breathe * 0.4, haloR, 0, Math.PI * 2);
+    cr.fill();
+
+    // Se houver sprites PNG em assets/ai-avatar/, usa o motor PNGTuber
+    let sprite = selectChronoSprite(st.sprites, state, mood, rms, isBlinking, isFidgeting, phase);
+    if (sprite) {
+        let pw = sprite.get_width();
+        let ph = sprite.get_height();
+        let scale = Math.min((w - 6) / pw, (h - 6) / ph);
+        let sy = state === "speaking" ? scale * (1 + rms * 0.024) : scale;
+        let sx = state === "speaking" ? scale * (1 - rms * 0.012) : scale;
+        cr.save();
+        cr.translate(cx, cy + breathe + talkBounce);
+        if (isFidgeting) cr.rotate(Math.sin(phase * 1.4) * 0.032);
+        else if (state === "speaking") cr.rotate(Math.sin(phase * 2.0) * rms * 0.018);
+        cr.scale(sx, sy);
+        Gdk.cairo_set_source_pixbuf(cr, sprite, -pw / 2, -ph / 2);
+        cr.paint();
+        cr.restore();
+    } else {
+        // Avatar placeholder expressivo em Cairo (Chrono minimalista na paleta do NekoDash)
+        cr.save();
+        cr.translate(cx, cy + breathe + talkBounce);
+        if (isFidgeting) cr.rotate(Math.sin(phase * 1.6) * 0.05);
+        else if (state === "speaking") cr.rotate(Math.sin(phase * 2.2) * rms * 0.04);
+
+        // Orelhas estilizadas (Neko/Cyber)
+        cr.setLineJoin(Cairo.LineJoin.ROUND);
+        cr.setLineCap(Cairo.LineCap.ROUND);
+        [-1, 1].forEach((dir) => {
+            cr.newPath();
+            cr.moveTo(dir * 22, -46);
+            cr.lineTo(dir * 52, -74);
+            cr.lineTo(dir * 54, -26);
+            cr.closePath();
+            setColor(cr, [0.16, 0.16, 0.19], 1);
+            cr.fillPreserve();
+            setColor(cr, THEME.rgb.accent, 0.75);
+            cr.setLineWidth(2.2);
+            cr.stroke();
+
+            // Interno da orelha
+            cr.newPath();
+            cr.moveTo(dir * 30, -45);
+            cr.lineTo(dir * 46, -61);
+            cr.lineTo(dir * 47, -34);
+            cr.closePath();
+            setColor(cr, haloColor, 0.42);
+            cr.fill();
+        });
+
+        // Cabeça arredondada
+        cr.newPath();
+        cr.arc(0, 0, 56, 0, Math.PI * 2);
+        setColor(cr, [0.14, 0.14, 0.16], 1);
+        cr.fillPreserve();
+        setColor(cr, THEME.rgb.accent, state === "offline" ? 0.35 : 0.85);
+        cr.setLineWidth(2.4);
+        cr.stroke();
+
+        // Visor interno sutil
+        roundedRect(cr, -42, -26, 84, 52, 22);
+        setColor(cr, [0.08, 0.08, 0.10], 1);
+        cr.fill();
+
+        // Olhos expressivos
+        let lookX = isFidgeting ? Math.sin(phase * 1.5) * 6 : (state === "thinking" ? 4 : 0);
+        let lookY = state === "thinking" ? -4 : 0;
+        let eyeColor = state === "error" ? [0.95, 0.48, 0.50] : THEME.rgb.accent;
+        setColor(cr, eyeColor, state === "offline" ? 0.35 : 0.96);
+        cr.setLineWidth(3.0);
+
+        [-19, 19].forEach((ex) => {
+            let x = ex + lookX;
+            let y = -6 + lookY;
+            if (state === "offline" || isBlinking) {
+                cr.newPath();
+                cr.moveTo(x - 8, y);
+                cr.lineTo(x + 8, y);
+                cr.stroke();
+            } else if (mood === "happy" || mood === "proud") {
+                cr.newPath();
+                cr.arc(x, y + 3, 8, Math.PI * 1.15, Math.PI * 1.85);
+                cr.stroke();
+            } else if (mood === "surprised") {
+                cr.newPath();
+                cr.arc(x, y, 7.5, 0, Math.PI * 2);
+                cr.stroke();
+                cr.newPath();
+                cr.arc(x, y, 2.5, 0, Math.PI * 2);
+                cr.fill();
+            } else if (state === "acting") {
+                // Olhos focados trabalhando
+                roundedRect(cr, x - 7, y - 3, 14, 6, 3);
+                cr.fill();
+            } else {
+                // Olho oval brilhante padrão
+                cr.save();
+                cr.translate(x, y);
+                cr.scale(1, mood === "curious" && ex > 0 ? 1.2 : 1.0);
+                cr.newPath();
+                cr.arc(0, 0, 6.2, 0, Math.PI * 2);
+                cr.fill();
+                setColor(cr, [0.08, 0.08, 0.10], 1);
+                cr.newPath();
+                cr.arc(2.0, -2.0, 1.8, 0, Math.PI * 2);
+                cr.fill();
+                cr.restore();
+                setColor(cr, eyeColor, 0.96);
+            }
+        });
+
+        // Bochechas sutis
+        if (mood === "happy" || mood === "proud" || state === "speaking") {
+            setColor(cr, THEME.rgb.blush, 0.35);
+            cr.newPath(); cr.arc(-30, 8, 5, 0, Math.PI * 2); cr.fill();
+            cr.newPath(); cr.arc(30, 8, 5, 0, Math.PI * 2); cr.fill();
+        }
+
+        // Boca reativa (lip-sync real via rms!)
+        setColor(cr, eyeColor, 0.92);
+        cr.setLineWidth(2.3);
+        if (state === "speaking" && rms > 0.06) {
+            let openH = Math.max(3, Math.min(13, rms * 18));
+            let openW = Math.max(9, Math.min(18, 10 + rms * 10));
+            roundedRect(cr, -openW / 2, 10 - openH * 0.25, openW, openH, openH / 2);
+            cr.fill();
+        } else if (mood === "happy" || mood === "proud") {
+            cr.newPath();
+            cr.arc(0, 11, 7.5, 0.18 * Math.PI, 0.82 * Math.PI);
+            cr.stroke();
+        } else if (mood === "curious" || state === "thinking") {
+            cr.newPath();
+            cr.arc(2, 14, 3.2, 0, Math.PI * 2);
+            cr.stroke();
+        } else if (state === "error" || mood === "alert") {
+            cr.newPath();
+            cr.arc(0, 19, 6.5, Math.PI * 1.18, Math.PI * 1.82);
+            cr.stroke();
+        } else {
+            // Sorrisinho leve padrão
+            cr.newPath();
+            cr.moveTo(-6, 13);
+            cr.curveTo(-2, 16.5, 2, 16.5, 6, 13);
+            cr.stroke();
+        }
+
+        // Patinhas digitando quando estiver trabalhando no PC (`acting`)
+        if (state === "acting") {
+            let alt = Math.sin(phase * 9.0) > 0 ? 1 : -1;
+            setColor(cr, THEME.rgb.accent, 0.9);
+            roundedRect(cr, -34, 46, 68, 8, 4);
+            cr.fill();
+            setColor(cr, [0.92, 0.92, 0.95], 1);
+            cr.newPath(); cr.arc(-18, 42 + alt * 4, 8, 0, Math.PI * 2); cr.fill();
+            cr.newPath(); cr.arc(18, 42 - alt * 4, 8, 0, Math.PI * 2); cr.fill();
+        }
+
+        cr.restore();
+    }
+
+    // Overlays procedurais em Cairo (funcionam tanto no placeholder quanto nos PNGs!)
+    if (state === "thinking" || state === "transcribing" || state === "booting") {
+        for (let i = 0; i < 3; i++) {
+            let dy = Math.sin(phase * 3.0 - i * 0.9) * 3.5;
+            setColor(cr, haloColor, 0.65 + 0.25 * Math.sin(phase * 3.0 - i));
+            cr.newPath();
+            cr.arc(cx + 50 + i * 11, cy - 52 + dy, 3.2 + i * 0.5, 0, Math.PI * 2);
+            cr.fill();
+        }
+    } else if ((mood === "happy" || mood === "proud") && state !== "offline") {
+        let sp = 0.55 + 0.45 * Math.sin(phase * 3.2);
+        setColor(cr, [0.96, 0.88, 0.58], sp);
+        [[cx - 64, cy - 48, 5.5], [cx + 66, cy - 34, 4.5]].forEach((pt) => {
+            let px = pt[0], py = pt[1], r = pt[2];
+            cr.newPath();
+            cr.moveTo(px, py - r); cr.lineTo(px + r * 0.3, py - r * 0.3);
+            cr.lineTo(px + r, py); cr.lineTo(px + r * 0.3, py + r * 0.3);
+            cr.lineTo(px, py + r); cr.lineTo(px - r * 0.3, py + r * 0.3);
+            cr.lineTo(px - r, py); cr.lineTo(px - r * 0.3, py - r * 0.3);
+            cr.closePath();
+            cr.fill();
+        });
+    }
+}
+
+function drawAudioWave(cr, w, h, rms, phase, state) {
+    let bars = 15;
+    let gap = 5;
+    let barW = 4;
+    let totalW = bars * barW + (bars - 1) * gap;
+    let startX = (w - totalW) / 2;
+    let cy = h / 2;
+    let active = state === "listening" || state === "speaking";
+    let color = state === "listening" ? [0.46, 0.84, 0.68] :
+                state === "speaking" ? [0.76, 0.72, 0.96] :
+                THEME.rgb.track;
+
+    for (let i = 0; i < bars; i++) {
+        let centerDist = 1 - Math.abs(i - (bars - 1) / 2) / ((bars - 1) / 2);
+        let amp = active
+            ? Math.max(4, (4 + (h - 8) * Math.min(1, rms * 1.35) * (0.45 + 0.55 * centerDist)) * (0.65 + 0.35 * Math.abs(Math.sin(phase * 3.4 + i * 0.7))))
+            : 4;
+        setColor(cr, color, active ? 0.9 : 0.7);
+        roundedRect(cr, startX + i * (barW + gap), cy - amp / 2, barW, amp, 2);
+        cr.fill();
+    }
+}
+
+function drawMicIcon(cr, w, h, active) {
+    let cx = w / 2, cy = h / 2;
+    setColor(cr, active ? THEME.rgb.onAccent : THEME.rgb.textPrimary, 1);
+    cr.setLineWidth(1.8);
+    cr.setLineCap(Cairo.LineCap.ROUND);
+    if (active) {
+        roundedRect(cr, cx - 5, cy - 5, 10, 10, 2.2);
+        cr.fill();
+    } else {
+        roundedRect(cr, cx - 3.5, cy - 7.5, 7, 10.5, 3.5);
+        cr.stroke();
+        cr.newPath();
+        cr.arc(cx, cy - 0.5, 6.2, 0.1 * Math.PI, 0.9 * Math.PI);
+        cr.stroke();
+        cr.newPath();
+        cr.moveTo(cx, cy + 5.7); cr.lineTo(cx, cy + 8.5);
+        cr.moveTo(cx - 3.5, cy + 8.5); cr.lineTo(cx + 3.5, cy + 8.5);
+        cr.stroke();
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Desklet / Painel Principal (abas persistentes + páginas lazy + dirty check)
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1015,9 +1339,30 @@ MintIsland.prototype = {
         this._networkViews = null;
         this._mediaViews = [];
         this._weatherCardViews = null;
-        this._weatherPageViews = null;
         this._clockViews = null;
         this._uptimeViews = [];
+
+        // Estado da Chrono (só inicializa ao entrar na aba Chrono)
+        this._aiProc = null;
+        this._aiStdin = null;
+        this._aiStdout = null;
+        this._aiState = "offline";
+        this._aiMood = "neutral";
+        this._aiRms = 0;
+        this._aiSmoothRms = 0;
+        this._aiRmsSource = "";
+        this._aiPhase = 0;
+        this._aiBlinkUntil = 0;
+        this._aiNextBlinkAt = Date.now() + 2600;
+        this._aiFidgetUntil = 0;
+        this._aiNextFidgetAt = Date.now() + 7500;
+        this._aiAnimTimer = 0;
+        this._aiSprites = null;
+        this._aiViews = null;
+        this._aiMsgCount = 0;
+        this._aiFocusCallback = null;
+        this._wakeApi = null;
+        this._wakeEnabled = false;
 
         DATA_CACHE.activePanel = this;
 
@@ -1077,8 +1422,10 @@ MintIsland.prototype = {
 
             let indicator = new St.Widget({ width: 68, height: 3 });
             indicator.set_x_align(Clutter.ActorAlign.CENTER);
+            indicator.set_pivot_point(0.5, 0.5);
             indicator.set_style("border-radius: 2px; background-color: " + THEME.accent + ";");
             indicator.opacity = active ? 255 : 0;
+            indicator.scale_x = active ? 1 : 0.35;
             col.add_child(indicator);
 
             btn.set_child(col);
@@ -1121,48 +1468,94 @@ MintIsland.prototype = {
         let prev = this._page;
         this._page = name;
 
-        // Atualiza apenas as duas abas que mudaram (custo ~0ms)
+        // Atualiza apenas as duas abas que mudaram (animação GPU leve)
         if (this._tabViews[prev] && prev !== name) {
             let tv = this._tabViews[prev];
-            tv.indicator.opacity = 0;
+            tv.indicator.remove_all_transitions();
+            tv.indicator.ease({
+                opacity: 0,
+                scale_x: 0.35,
+                duration: 140,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC
+            });
+            tv.button._baseOpacity = 205;
             tv.button.opacity = 205;
             tv.label.set_style("font-size: 11px; color: " + THEME.textSecondary + "; font-weight: normal;");
             tv.icon.queue_repaint();
         }
         if (this._tabViews[name]) {
             let tv = this._tabViews[name];
-            tv.indicator.opacity = 255;
+            tv.indicator.remove_all_transitions();
+            if (!force && prev !== name) {
+                tv.indicator.ease({
+                    opacity: 255,
+                    scale_x: 1,
+                    duration: 210,
+                    mode: Clutter.AnimationMode.EASE_OUT_CUBIC
+                });
+            } else {
+                tv.indicator.opacity = 255;
+                tv.indicator.scale_x = 1;
+            }
+            tv.button._baseOpacity = 255;
             tv.button.opacity = 255;
             tv.label.set_style("font-size: 11px; color: " + THEME.textPrimary + "; font-weight: bold;");
             tv.icon.queue_repaint();
         }
 
-        // Esconde página anterior
+        // Esconde página anterior limpando transições pendentes
         Object.keys(this._pages).forEach((k) => {
-            if (k !== name) this._pages[k].hide();
+            if (k !== name) {
+                this._pages[k].remove_all_transitions();
+                this._pages[k].hide();
+                this._pages[k].opacity = 255;
+                this._pages[k].translation_x = 0;
+            }
         });
+
+        if (prev === "Chrono" && name !== "Chrono") {
+            this._onLeaveChronoTab();
+        }
 
         // Cria página sob demanda uma única vez
         if (!this._pages[name]) {
             let actor;
             if (name === "Mídia") actor = this._buildMediaPage();
             else if (name === "Desempenho") actor = this._buildPerformancePage();
-            else if (name === "Clima") actor = this._buildWeatherPage();
+            else if (name === "Chrono") actor = this._buildChronoPage();
             else actor = this._buildDashboardPage();
             this._pages[name] = actor;
             this._pageContainer.add_child(actor);
         }
 
-        this._pages[name].show();
+        let targetPage = this._pages[name];
+        targetPage.remove_all_transitions();
+        targetPage.show();
 
-        // Sincroniza dados apenas se necessário
+        // Sincroniza dados antes do fade-in para já aparecer preenchido
         if (force || name === "Dashboard" || name === "Desempenho") {
             this._refreshMetricViews(true);
             this._refreshClockAndUptime(true);
         }
         if (name === "Desempenho") this._refreshNetworkViews(true);
         if (name === "Dashboard" || name === "Mídia") this._refreshMediaViews(true);
-        if (name === "Dashboard" || name === "Clima") this._refreshWeatherViews(true);
+        if (name === "Dashboard") this._refreshWeatherViews(true);
+        if (name === "Chrono") this._onEnterChronoTab();
+
+        if (!force && prev !== name) {
+            let dir = PAGES.indexOf(name) >= PAGES.indexOf(prev) ? 1 : -1;
+            targetPage.opacity = 0;
+            targetPage.translation_x = dir * 18;
+            targetPage.ease({
+                opacity: 255,
+                translation_x: 0,
+                duration: 210,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC
+            });
+        } else {
+            targetPage.opacity = 255;
+            targetPage.translation_x = 0;
+        }
         if (name === "Mídia" && !force) this._fetchMedia(true);
         this._syncWaveAnimation();
     },
@@ -1382,7 +1775,7 @@ MintIsland.prototype = {
                 let active = DATA_CACHE.activePanel;
                 if (active && !active._removed) {
                     active._weather = DATA_CACHE.weather;
-                    if (!active._paused && (active._page === "Dashboard" || active._page === "Clima")) {
+                    if (!active._paused && active._page === "Dashboard") {
                         active._refreshWeatherViews(false);
                     }
                 }
@@ -1856,81 +2249,568 @@ MintIsland.prototype = {
     },
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Página 4: Clima
+    // Página 4: Chrono (Assistente de Voz + Avatar PNGTuber/Cairo)
     // ─────────────────────────────────────────────────────────────────────────
 
-    _buildWeatherPage: function() {
-        let body = box(true, "width: " + SHELL_INNER_W + "px; height: " + BODY_HEIGHT + "px; spacing: " + GAP + "px;");
-
-        let hero = exactCard(SHELL_INNER_W, 188, 24, 22, THEME.cardBg);
-        let heroRow = box(false, "width: " + (SHELL_INNER_W - 48) + "px; spacing: 24px;");
-        heroRow.set_y_align(Clutter.ActorAlign.CENTER);
-
-        let heroIcon = drawingArea(110, 110, (cr, iw, ih) => {
-            let now = this._weather && this._weather.current;
-            drawWeatherIcon(cr, iw, ih, now ? weatherKind(now.weather_code, now.is_day) : "partly", 2.8);
-        });
-        heroIcon.set_y_align(Clutter.ActorAlign.CENTER);
-        heroRow.add_child(heroIcon);
-
-        let heroInfo = box(true, "spacing: 6px; width: 570px;");
-        heroInfo.set_y_align(Clutter.ActorAlign.CENTER);
-        heroInfo.add_child(label(WEATHER_CONFIG.city.toUpperCase(), 10, THEME.textSecondary, "bold"));
-        let currentLbl = label("—°C", 30, THEME.textPrimary, "bold");
-        let descLbl = label("Buscando condições atuais…", 13, THEME.textSecondary);
-        let pillsRow = box(false, "spacing: 8px; padding-top: 6px;");
-
-        let feelsLbl = label("Sensação —°", 11, "#d0d0d6", "bold");
-        let humLbl = label("Umidade —%", 11, "#d0d0d6", "bold");
-        let windLbl = label("Vento — km/h", 11, "#d0d0d6", "bold");
-        [feelsLbl, humLbl, windLbl].forEach((pl) => {
-            let p = box(false, "padding: 5px 12px; border-radius: 12px; background-color: " + THEME.pillBg + ";");
-            p.add_child(pl);
-            pillsRow.add_child(p);
-        });
-        heroInfo.add_child(currentLbl);
-        heroInfo.add_child(descLbl);
-        heroInfo.add_child(pillsRow);
-        heroRow.add_child(heroInfo);
-
-        let heroBin = new St.Bin({ width: SHELL_INNER_W - 48, height: 140, y_align: St.Align.MIDDLE });
-        heroBin.set_child(heroRow);
-        hero.add_child(heroBin);
-        body.add_child(hero);
-
-        let forecastRow = box(false, "spacing: 12px;");
-        forecastRow.set_x_align(Clutter.ActorAlign.CENTER);
-        let forecastViews = [];
-        for (let i = 0; i < 5; i++) {
-            let fc = exactCard(142, 208, 16, 22, THEME.cardBg, "spacing: 10px;");
-            let dayLbl = label("—", 12, THEME.textSecondary, "bold", { align: "center", width: 110 });
-            let fIcon = drawingArea(58, 58, (cr, iw, ih) => {
-                let daily = this._weather && this._weather.daily;
-                let code = daily && i < daily.weather_code.length ? daily.weather_code[i] : 2;
-                drawWeatherIcon(cr, iw, ih, weatherKind(code, true), 2.3);
-            });
-            fIcon.set_x_align(Clutter.ActorAlign.CENTER);
-            let maxLbl = label("—°", 19, THEME.textPrimary, "bold", { align: "center", width: 110 });
-            let minLbl = label("—°", 12, THEME.textMuted, "normal", { align: "center", width: 110 });
-            let bar = new St.Widget({ width: 52, height: 4 });
-            bar.set_x_align(Clutter.ActorAlign.CENTER);
-            bar.set_style("border-radius: 2px; background-color: " + THEME.track + ";");
-
-            fc.add_child(dayLbl);
-            fc.add_child(fIcon);
-            fc.add_child(maxLbl);
-            fc.add_child(bar);
-            fc.add_child(minLbl);
-            forecastRow.add_child(fc);
-            forecastViews.push({ day: dayLbl, iconArea: fIcon, max: maxLbl, min: minLbl });
+    _resolveAssetDir: function() {
+        if (this._assetDir && GLib.file_test(this._assetDir, GLib.FileTest.IS_DIR)) {
+            return this._assetDir;
         }
-        body.add_child(forecastRow);
+        let fallback = GLib.build_filenamev([GLib.get_user_data_dir(), "cinnamon", "desklets", "nekodash-deskelet"]);
+        return fallback;
+    },
 
-        this._weatherPageViews = {
-            iconArea: heroIcon, current: currentLbl, description: descLbl,
-            feels: feelsLbl, humidity: humLbl, wind: windLbl, forecast: forecastViews
+    _buildChronoPage: function() {
+        if (!this._aiSprites) {
+            this._aiSprites = loadChronoSprites(this._resolveAssetDir());
+        }
+
+        let body = box(false, "width: " + SHELL_INNER_W + "px; height: " + BODY_HEIGHT + "px; spacing: " + GAP + "px;");
+
+        // Coluna esquerda: Avatar animado + ondas + controle de microfone
+        let leftW = 252;
+        let leftInner = leftW - 28;
+        let avatarCard = exactCard(leftW, BODY_HEIGHT, 14, 22, THEME.cardBg, "spacing: 8px;");
+
+        let avatarArea = drawingArea(leftInner, 214, (cr, aw, ah) => {
+            drawChronoAvatar(cr, aw, ah, {
+                state: this._aiState,
+                mood: this._aiMood,
+                smoothRms: this._aiSmoothRms,
+                phase: this._aiPhase,
+                blinkUntil: this._aiBlinkUntil,
+                fidgetUntil: this._aiFidgetUntil,
+                sprites: this._aiSprites
+            });
+        });
+        avatarArea.set_x_align(Clutter.ActorAlign.CENTER);
+        avatarCard.add_child(avatarArea);
+
+        let waveArea = drawingArea(leftInner, 34, (cr, ww, wh) => {
+            drawAudioWave(cr, ww, wh, this._aiSmoothRms, this._aiPhase, this._aiState);
+        });
+        waveArea.set_x_align(Clutter.ActorAlign.CENTER);
+        avatarCard.add_child(waveArea);
+
+        let statusLbl = label("Iniciando Chrono…", 11, THEME.textSecondary, "bold", { align: "center", width: leftInner, ellipsize: true });
+        avatarCard.add_child(statusLbl);
+
+        let micBtn = new St.Button({ reactive: true, can_focus: false });
+        micBtn.set_x_align(Clutter.ActorAlign.CENTER);
+        micBtn.set_style("width: 176px; height: 38px; border-radius: 19px; background-color: " + THEME.controlBg + "; border: 0; padding: 0 14px;");
+        let micRow = box(false, "spacing: 8px;");
+        micRow.set_x_align(Clutter.ActorAlign.CENTER);
+        micRow.set_y_align(Clutter.ActorAlign.CENTER);
+        let micIcon = drawingArea(18, 18, (cr, iw, ih) => {
+            let active = this._aiState === "listening" || this._aiState === "speaking";
+            drawMicIcon(cr, iw, ih, active);
+        });
+        let micText = label("Ouvir", 12, THEME.textPrimary, "bold");
+        micRow.add_child(micIcon);
+        micRow.add_child(micText);
+        micBtn.set_child(micRow);
+        attachHoverOpacity(micBtn, 232, 255);
+        micBtn.connect("clicked", () => this._toggleChronoMic());
+        avatarCard.add_child(micBtn);
+
+        let hintLbl = label("Fale livremente · Esc fecha", 10, THEME.textMuted, "normal", { align: "center", width: leftInner });
+        avatarCard.add_child(hintLbl);
+
+        // Coluna direita: Cabeçalho + transcrição rolável + campo de texto opcional
+        let rightW = SHELL_INNER_W - leftW - GAP;
+        let rightPad = 16;
+        let rightInner = rightW - rightPad * 2;
+        let chatCard = exactCard(rightW, BODY_HEIGHT, rightPad, 22, THEME.cardBg, "spacing: 10px;");
+
+        let topBar = box(false, "width: " + rightInner + "px; height: 28px; spacing: 8px;");
+        let dot = new St.Widget({ width: 8, height: 8 });
+        dot.set_y_align(Clutter.ActorAlign.CENTER);
+        dot.set_style("border-radius: 4px; background-color: " + THEME.textMuted + ";");
+        let titleLbl = label("CHRONO", 11, THEME.textPrimary, "bold");
+        titleLbl.set_y_align(Clutter.ActorAlign.CENTER);
+        let badgeLbl = label("sob demanda", 10, THEME.textSecondary, "normal", { width: rightInner - 238, ellipsize: true });
+        badgeLbl.set_y_align(Clutter.ActorAlign.CENTER);
+
+        // Toggle estilo NekoDash para ligar/desligar "Chrono, acorde / dormir"
+        let wakeBtn = new St.Button({ reactive: true, can_focus: false });
+        wakeBtn.set_style("padding: 3px 9px; border-radius: 11px; background-color: " + THEME.pillBg + "; border: 0;");
+        let wakeRow = box(false, "spacing: 6px;");
+        wakeRow.set_y_align(Clutter.ActorAlign.CENTER);
+        let wakeSwitch = drawingArea(22, 12, (cr, sw, sh) => {
+            let on = !!this._wakeEnabled;
+            roundedRect(cr, 0.5, 0.5, sw - 1, sh - 1, (sh - 1) / 2);
+            setColor(cr, on ? [0.46, 0.84, 0.68] : THEME.rgb.track, on ? 0.95 : 1.0);
+            cr.fill();
+            let kx = on ? sw - 6 : 6;
+            cr.newPath();
+            cr.arc(kx, sh / 2, 4.0, 0, Math.PI * 2);
+            setColor(cr, on ? THEME.rgb.onAccent : THEME.rgb.textSecondary, 1.0);
+            cr.fill();
+        });
+        wakeSwitch.set_y_align(Clutter.ActorAlign.CENTER);
+        let wakeLbl = label("Acordar", 10, THEME.textSecondary, "bold");
+        wakeLbl.set_y_align(Clutter.ActorAlign.CENTER);
+        wakeRow.add_child(wakeSwitch);
+        wakeRow.add_child(wakeLbl);
+        wakeBtn.set_child(wakeRow);
+        attachHoverOpacity(wakeBtn, 220, 255);
+        wakeBtn.connect("clicked", () => this._toggleWakeWord());
+
+        let newBtn = new St.Button({ reactive: true, can_focus: false });
+        newBtn.set_style("padding: 4px 10px; border-radius: 10px; background-color: " + THEME.pillBg + "; border: 0;");
+        newBtn.set_child(label("Nova", 10, THEME.textPrimary, "bold"));
+        attachHoverOpacity(newBtn, 210, 255);
+        newBtn.connect("clicked", () => this._resetChronoSession());
+
+        topBar.add_child(dot);
+        topBar.add_child(titleLbl);
+        topBar.add_child(badgeLbl);
+        topBar.add_child(wakeBtn);
+        topBar.add_child(newBtn);
+        chatCard.add_child(topBar);
+
+        let scroll = new St.ScrollView({
+            width: rightInner,
+            height: 290,
+            hscrollbar_policy: GtkPolicyNever(),
+            vscrollbar_policy: GtkPolicyAutomatic()
+        });
+        scroll.set_style("width: " + rightInner + "px; height: 290px;");
+        let msgList = box(true, "width: " + (rightInner - 6) + "px; spacing: 8px; padding: 2px 4px 4px 0;");
+        scroll.add_actor(msgList);
+        chatCard.add_child(scroll);
+
+        let inputRow = box(false, "width: " + rightInner + "px; height: 36px; spacing: 8px;");
+        let entry = new St.Entry({
+            hint_text: "Ou digite algo para a Chrono…",
+            can_focus: true,
+            reactive: true
+        });
+        entry.set_style(
+            "width: " + (rightInner - 62) + "px; height: 36px; padding: 0 12px;" +
+            " border-radius: 14px; background-color: " + THEME.pillBg + ";" +
+            " color: " + THEME.textPrimary + "; font-size: 12px; border: 1px solid rgba(255,255,255,0.06);"
+        );
+        entry.connect("button-press-event", () => {
+            if (this._aiFocusCallback) this._aiFocusCallback(true);
+            global.stage.set_key_focus(entry.clutter_text);
+            return Clutter.EVENT_PROPAGATE;
+        });
+        entry.clutter_text.connect("activate", () => {
+            this._submitChronoText();
+        });
+
+        let sendBtn = new St.Button({ reactive: true, can_focus: false });
+        sendBtn.set_style("width: 54px; height: 36px; border-radius: 14px; background-color: " + THEME.accent + "; border: 0;");
+        sendBtn.set_child(label("Env", 11, THEME.onAccent, "bold", { align: "center" }));
+        attachHoverOpacity(sendBtn, 232, 255);
+        sendBtn.connect("clicked", () => this._submitChronoText());
+
+        inputRow.add_child(entry);
+        inputRow.add_child(sendBtn);
+        chatCard.add_child(inputRow);
+
+        body.add_child(avatarCard);
+        body.add_child(chatCard);
+
+        this._aiViews = {
+            avatarArea: avatarArea,
+            waveArea: waveArea,
+            statusLbl: statusLbl,
+            hintLbl: hintLbl,
+            micBtn: micBtn,
+            micIcon: micIcon,
+            micText: micText,
+            dot: dot,
+            badgeLbl: badgeLbl,
+            wakeBtn: wakeBtn,
+            wakeSwitch: wakeSwitch,
+            wakeLbl: wakeLbl,
+            scroll: scroll,
+            msgList: msgList,
+            entry: entry,
+            rightInner: rightInner
         };
+
+        this._syncWakeToggleUi();
+        this._appendChronoNotice("Chrono pronta sob demanda. Fale ao entrar ou digite abaixo.");
         return body;
+    },
+
+    _setFocusCallback: function(cb) {
+        this._aiFocusCallback = cb || null;
+    },
+
+    _setWakeApi: function(api) {
+        this._wakeApi = api || null;
+        this._wakeEnabled = !!(this._wakeApi && this._wakeApi.isEnabled && this._wakeApi.isEnabled());
+        this._syncWakeToggleUi();
+    },
+
+    _toggleWakeWord: function() {
+        let next = !this._wakeEnabled;
+        if (this._wakeApi && this._wakeApi.setEnabled) {
+            this._wakeEnabled = !!this._wakeApi.setEnabled(next);
+        } else {
+            this._wakeEnabled = next;
+        }
+        this._syncWakeToggleUi();
+        this._appendChronoNotice(
+            this._wakeEnabled
+                ? 'Modo "Chrono, acorde / dormir" ligado.'
+                : 'Modo "Chrono, acorde / dormir" desligado (0 MB em segundo plano).'
+        );
+    },
+
+    _syncWakeToggleUi: function() {
+        if (!this._aiViews || !this._aiViews.wakeBtn) return;
+        let on = !!this._wakeEnabled;
+        this._aiViews.wakeBtn.set_style(
+            "padding: 3px 9px; border-radius: 11px; border: 0;" +
+            " background-color: " + (on ? "rgba(116, 214, 174, 0.16)" : THEME.pillBg) + ";"
+        );
+        this._aiViews.wakeLbl.set_style(
+            "font-size: 10px; font-weight: bold; color: " + (on ? "#8ee2be" : THEME.textSecondary) + ";"
+        );
+        this._aiViews.wakeSwitch.queue_repaint();
+        if (this._aiViews.hintLbl) {
+            this._aiViews.hintLbl.set_text(on ? '"Chrono, acorde / dormir" ativo' : "Fale livremente · Esc fecha");
+        }
+    },
+
+    openPage: function(name) {
+        if (!name || PAGES.indexOf(name) === -1) return;
+        if (this._page !== name) {
+            this._switchPage(name, false);
+        } else if (name === "Chrono") {
+            this._onEnterChronoTab();
+        }
+    },
+
+    _onEnterChronoTab: function() {
+        if (this._aiProc) {
+            // Reconecta se ainda estava encerrando uma tarefa anterior (`draining`)
+            this._sendChronoCmd({ cmd: "cancel_drain" });
+            if (this._aiState === "idle" || this._aiState === "draining") {
+                this._sendChronoCmd({ cmd: "start_listen" });
+            }
+        } else {
+            this._startChronoWorker();
+        }
+        this._syncChronoAnim();
+        this._updateChronoStatusUi();
+    },
+
+    _onLeaveChronoTab: function() {
+        if (this._aiFocusCallback) this._aiFocusCallback(false);
+        this._stopChronoAnim();
+        this._drainChronoWorker();
+    },
+
+    _startChronoWorker: function() {
+        if (this._aiProc) return;
+        let baseDir = this._resolveAssetDir();
+        let workerPath = GLib.build_filenamev([baseDir, "ai-worker", "worker.py"]);
+        if (!GLib.file_test(workerPath, GLib.FileTest.EXISTS)) {
+            this._aiState = "error";
+            this._updateChronoStatusUi();
+            this._appendChronoNotice("Worker não encontrado em " + workerPath);
+            return;
+        }
+        let venvPy = GLib.build_filenamev([baseDir, "ai-worker", ".venv", "bin", "python"]);
+        let pyBin = GLib.file_test(venvPy, GLib.FileTest.IS_EXECUTABLE) ? venvPy : "python3";
+
+        try {
+            this._aiState = "booting";
+            this._updateChronoStatusUi();
+            let proc = Gio.Subprocess.new(
+                [pyBin, workerPath],
+                Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE
+            );
+            this._aiProc = proc;
+            this._aiStdin = proc.get_stdin_pipe();
+            this._aiStdout = new Gio.DataInputStream({ base_stream: proc.get_stdout_pipe() });
+            this._readChronoNextLine(proc, this._aiStdout);
+
+            proc.wait_async(null, (p, result) => {
+                try { p.wait_finish(result); } catch (e) {}
+                if (this._aiProc === p) {
+                    this._aiProc = null;
+                    this._aiStdin = null;
+                    this._aiStdout = null;
+                    this._aiState = "offline";
+                    this._aiRms = 0;
+                    this._aiSmoothRms = 0;
+                    this._stopChronoAnim();
+                    this._updateChronoStatusUi();
+                }
+            });
+        } catch (e) {
+            this._aiProc = null;
+            this._aiState = "error";
+            this._updateChronoStatusUi();
+            this._appendChronoNotice("Falha ao iniciar Chrono: " + e);
+        }
+    },
+
+    _readChronoNextLine: function(proc, stream) {
+        if (!stream || this._removed) return;
+        stream.read_line_async(GLib.PRIORITY_DEFAULT, null, (s, result) => {
+            let line = null;
+            try {
+                let [bytes] = s.read_line_finish(result);
+                if (bytes === null) return;
+                line = ByteArray.toString(bytes).trim();
+            } catch (e) {
+                return;
+            }
+            if (line && this._aiProc === proc) {
+                try {
+                    this._handleChronoEvent(JSON.parse(line));
+                } catch (e) {}
+            }
+            if (this._aiProc === proc && !this._removed) {
+                this._readChronoNextLine(proc, stream);
+            }
+        });
+    },
+
+    _sendChronoCmd: function(obj) {
+        if (!this._aiStdin) return;
+        try {
+            let data = ByteArray.fromString(JSON.stringify(obj) + "\n");
+            this._aiStdin.write_all(data, null);
+            this._aiStdin.flush(null);
+        } catch (e) {}
+    },
+
+    _drainChronoWorker: function() {
+        if (!this._aiProc) return;
+        this._sendChronoCmd({ cmd: "drain_and_shutdown" });
+    },
+
+    _handleChronoEvent: function(ev) {
+        if (!ev || !ev.event) return;
+        if (ev.event === "state") {
+            this._aiState = ev.state || "idle";
+            if (this._aiState !== "listening" && this._aiState !== "speaking") {
+                this._aiRms = 0;
+            }
+            this._updateChronoStatusUi();
+            this._syncChronoAnim();
+        } else if (ev.event === "level") {
+            this._aiRms = Math.max(0, Math.min(1, Number(ev.rms) || 0));
+            this._aiRmsSource = ev.source || "";
+        } else if (ev.event === "mood") {
+            this._aiMood = ev.mood || "neutral";
+            if (this._aiViews && !this._paused && this._page === "Chrono") {
+                this._aiViews.avatarArea.queue_repaint();
+            }
+        } else if (ev.event === "transcript") {
+            this._appendChronoMessage(ev.role === "user" ? "user" : "assistant", ev.text || "");
+        } else if (ev.event === "action") {
+            this._appendChronoAction(ev.summary || "Executando ação…");
+        } else if (ev.event === "error") {
+            this._appendChronoNotice(ev.message || "Erro desconhecido");
+        }
+    },
+
+    _toggleChronoMic: function() {
+        if (!this._aiProc) {
+            this._startChronoWorker();
+            return;
+        }
+        if (this._aiState === "listening") {
+            this._sendChronoCmd({ cmd: "stop_listen" });
+        } else if (this._aiState === "speaking" || this._aiState === "thinking" || this._aiState === "acting") {
+            this._sendChronoCmd({ cmd: "cancel_turn" });
+        } else {
+            this._sendChronoCmd({ cmd: "start_listen" });
+        }
+    },
+
+    _submitChronoText: function() {
+        if (!this._aiViews || !this._aiViews.entry) return;
+        let text = (this._aiViews.entry.get_text() || "").trim();
+        if (!text) return;
+        this._aiViews.entry.set_text("");
+        if (!this._aiProc) this._startChronoWorker();
+        this._sendChronoCmd({ cmd: "send_text", text: text });
+    },
+
+    _resetChronoSession: function() {
+        if (this._aiViews && this._aiViews.msgList) {
+            this._aiViews.msgList.destroy_all_children();
+            this._aiMsgCount = 0;
+        }
+        this._aiMood = "happy";
+        this._appendChronoNotice("Nova conversa iniciada (memória do seu perfil mantida).");
+        if (this._aiProc) this._sendChronoCmd({ cmd: "new_session" });
+    },
+
+    _trimChronoMessages: function() {
+        if (!this._aiViews || !this._aiViews.msgList) return;
+        let children = this._aiViews.msgList.get_children();
+        while (children.length > AI_MAX_MESSAGES) {
+            children[0].destroy();
+            children = this._aiViews.msgList.get_children();
+        }
+        this._aiMsgCount = children.length;
+    },
+
+    _scrollChronoBottom: function() {
+        if (!this._aiViews || !this._aiViews.scroll) return;
+        GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            if (!this._aiViews || !this._aiViews.scroll || this._removed) return GLib.SOURCE_REMOVE;
+            try {
+                let adj = this._aiViews.scroll.get_vscroll_bar().get_adjustment();
+                if (adj) adj.set_value(adj.upper);
+            } catch (e) {}
+            return GLib.SOURCE_REMOVE;
+        });
+    },
+
+    _appendChronoMessage: function(role, text) {
+        if (!this._aiViews || !this._aiViews.msgList || !text) return;
+        let isUser = role === "user";
+        let listW = this._aiViews.rightInner - 24;
+        let maxW = Math.floor(listW * 0.84);
+        let row = box(true, "width: " + listW + "px;");
+        let bubble = box(true,
+            "padding: 8px 12px; border-radius: 14px;" +
+            " background-color: " + (isUser ? THEME.pillBg : "#222226") + ";" +
+            " max-width: " + maxW + "px;"
+        );
+        bubble.set_x_align(isUser ? Clutter.ActorAlign.END : Clutter.ActorAlign.START);
+
+        let who = label(isUser ? "Você" : "Chrono", 9, isUser ? THEME.textSecondary : THEME.accent, "bold");
+        let bodyLbl = new St.Label({ text: String(text) });
+        bodyLbl.set_style("font-size: 12px; color: " + THEME.textPrimary + ";");
+        if (bodyLbl.clutter_text) {
+            bodyLbl.clutter_text.set_line_wrap(true);
+            bodyLbl.clutter_text.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR);
+            bodyLbl.clutter_text.set_ellipsize(Pango.EllipsizeMode.NONE);
+        }
+        bubble.add_child(who);
+        bubble.add_child(bodyLbl);
+        row.add_child(bubble);
+        this._aiViews.msgList.add_child(row);
+        this._trimChronoMessages();
+        this._scrollChronoBottom();
+    },
+
+    _appendChronoAction: function(summary) {
+        if (!this._aiViews || !this._aiViews.msgList) return;
+        let pill = box(false, "padding: 5px 10px; border-radius: 10px; background-color: rgba(242, 194, 112, 0.12);");
+        pill.set_x_align(Clutter.ActorAlign.START);
+        let lbl = label("⚙  " + summary, 10, "#e8c47a", "bold");
+        pill.add_child(lbl);
+        this._aiViews.msgList.add_child(pill);
+        this._trimChronoMessages();
+        this._scrollChronoBottom();
+    },
+
+    _appendChronoNotice: function(text) {
+        if (!this._aiViews || !this._aiViews.msgList) return;
+        let lbl = new St.Label({ text: String(text) });
+        lbl.set_style("font-size: 10px; color: " + THEME.textSecondary + "; padding: 2px 4px;");
+        if (lbl.clutter_text) {
+            lbl.clutter_text.set_line_wrap(true);
+            lbl.clutter_text.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR);
+            lbl.clutter_text.set_ellipsize(Pango.EllipsizeMode.NONE);
+        }
+        this._aiViews.msgList.add_child(lbl);
+        this._trimChronoMessages();
+        this._scrollChronoBottom();
+    },
+
+    _updateChronoStatusUi: function() {
+        if (!this._aiViews) return;
+        let v = this._aiViews;
+        let s = this._aiState;
+        let map = {
+            offline:      { text: "Desligada (0 MB)",     dot: THEME.textMuted, btn: "Ativar",       active: false, badge: "sob demanda" },
+            booting:      { text: "Iniciando Chrono…",    dot: "#7aa6f2",       btn: "Aguarde…",     active: false, badge: "iniciando" },
+            idle:         { text: "Pronta para ouvir",    dot: "#74d6ae",       btn: "Ouvir",        active: false, badge: "pronta" },
+            listening:    { text: "Ouvindo você…",        dot: "#74d6ae",       btn: "Pausar",       active: true,  badge: "conversa contínua" },
+            transcribing: { text: "Entendendo fala…",     dot: "#7aa6f2",       btn: "Cancelar",     active: true,  badge: "transcrevendo" },
+            thinking:     { text: "Pensando…",            dot: "#7aa6f2",       btn: "Cancelar",     active: true,  badge: "Antigravity" },
+            acting:       { text: "Trabalhando no PC…",   dot: "#f2c270",       btn: "Cancelar",     active: true,  badge: "executando ação" },
+            speaking:     { text: "Chrono falando…",      dot: "#c2b8f5",       btn: "Interromper",  active: true,  badge: "voz PT-BR" },
+            draining:     { text: "Finalizando tarefa…",  dot: "#f2c270",       btn: "Cancelar",     active: true,  badge: "encerrando após concluir" },
+            error:        { text: "Ops! Verifique aviso", dot: "#eb6b75",       btn: "Tentar",       active: false, badge: "atenção" }
+        };
+        let info = map[s] || map.idle;
+        v.statusLbl.set_text(info.text);
+        v.badgeLbl.set_text(info.badge);
+        v.dot.set_style("border-radius: 4px; background-color: " + info.dot + ";");
+        v.micText.set_text(info.btn);
+        v.micBtn.set_style(
+            "width: 176px; height: 38px; border-radius: 19px; border: 0; padding: 0 14px;" +
+            " background-color: " + (info.active ? THEME.accent : THEME.controlBg) + ";"
+        );
+        v.micText.set_style("font-size: 12px; font-weight: bold; color: " + (info.active ? THEME.onAccent : THEME.textPrimary) + ";");
+        v.micIcon.queue_repaint();
+        v.avatarArea.queue_repaint();
+        v.waveArea.queue_repaint();
+    },
+
+    _syncChronoAnim: function() {
+        let shouldRun = !this._removed && !this._paused && this._page === "Chrono" && this._aiState !== "offline";
+        if (shouldRun && !this._aiAnimTimer) {
+            this._aiAnimTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, AI_ANIM_FRAME_MS, () => {
+                if (this._removed || this._paused || this._page !== "Chrono" || this._aiState === "offline") {
+                    this._aiAnimTimer = 0;
+                    return GLib.SOURCE_REMOVE;
+                }
+                let now = Date.now();
+                this._aiPhase = (this._aiPhase + 0.14) % (Math.PI * 200);
+                // Suaviza RMS para lip-sync fluido sem tremedeira
+                this._aiSmoothRms = this._aiSmoothRms * 0.45 + this._aiRms * 0.55;
+
+                // Piscar aleatório natural
+                if (now >= this._aiNextBlinkAt) {
+                    this._aiBlinkUntil = now + 125;
+                    let doubleBlink = Math.random() < 0.22;
+                    this._aiNextBlinkAt = now + (doubleBlink ? 260 : (2400 + Math.random() * 2800));
+                }
+                // Fidgets ocasionais enquanto ociosa
+                if (this._aiState === "idle" && now >= this._aiNextFidgetAt) {
+                    this._aiFidgetUntil = now + 1600;
+                    this._aiNextFidgetAt = now + 7000 + Math.random() * 5000;
+                }
+
+                if (this._aiViews) {
+                    this._aiViews.avatarArea.queue_repaint();
+                    this._aiViews.waveArea.queue_repaint();
+                }
+                return GLib.SOURCE_CONTINUE;
+            });
+        } else if (!shouldRun && this._aiAnimTimer) {
+            this._stopChronoAnim();
+        }
+    },
+
+    _stopChronoAnim: function() {
+        if (this._aiAnimTimer) {
+            GLib.source_remove(this._aiAnimTimer);
+            this._aiAnimTimer = 0;
+        }
+    },
+
+    handleKeyPress: function(symbol) {
+        if (this._page !== "Chrono") return false;
+        if (this._aiViews && this._aiViews.entry) {
+            let focus = global.stage.get_key_focus();
+            if (focus === this._aiViews.entry || focus === this._aiViews.entry.clutter_text) {
+                return false;
+            }
+        }
+        if (symbol === Clutter.KEY_space) {
+            this._toggleChronoMic();
+            return true;
+        }
+        return false;
     },
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -2148,25 +3028,6 @@ MintIsland.prototype = {
             wc.description.set_text(now ? weatherDescription(now.weather_code) : "Carregando…");
             wc.iconArea.queue_repaint();
         }
-        if (this._weatherPageViews && (force || this._page === "Clima")) {
-            let wp = this._weatherPageViews;
-            wp.current.set_text(now ? Math.round(now.temperature_2m) + "°C" : "—°C");
-            wp.description.set_text(now ? weatherDescription(now.weather_code) + "  ·  Open-Meteo" : "Buscando condições atuais…");
-            wp.feels.set_text(now ? "Sensação " + Math.round(now.apparent_temperature) + "°" : "Sensação —°");
-            wp.humidity.set_text(now ? "Umidade " + now.relative_humidity_2m + "%" : "Umidade —%");
-            wp.wind.set_text(now ? "Vento " + Math.round(now.wind_speed_10m) + " km/h" : "Vento — km/h");
-            wp.iconArea.queue_repaint();
-
-            let daily = this._weather && this._weather.daily;
-            wp.forecast.forEach((fv, i) => {
-                if (!daily || i >= daily.time.length) return;
-                let date = new Date(daily.time[i] + "T12:00:00");
-                fv.day.set_text(i === 0 ? "Hoje" : capitalize(date.toLocaleDateString("pt-BR", { weekday: "short" })));
-                fv.max.set_text(Math.round(daily.temperature_2m_max[i]) + "°");
-                fv.min.set_text("min " + Math.round(daily.temperature_2m_min[i]) + "°");
-                fv.iconArea.queue_repaint();
-            });
-        }
     },
 
     _refreshMediaSoon: function() {
@@ -2203,9 +3064,11 @@ MintIsland.prototype = {
         if (this._mediaSoonTimer) { GLib.source_remove(this._mediaSoonTimer); this._mediaSoonTimer = 0; }
         if (this._waveTimer) { GLib.source_remove(this._waveTimer); this._waveTimer = 0; }
         if (this._catTimer) { GLib.source_remove(this._catTimer); this._catTimer = 0; }
+        this._stopChronoAnim();
+        this._drainChronoWorker();
     },
 
-    onOpen: function() {
+    onOpen: function(targetPage) {
         if (this._removed) return;
         this._paused = false;
         DATA_CACHE.activePanel = this;
@@ -2215,7 +3078,12 @@ MintIsland.prototype = {
         this._refreshNetworkViews(true);
         this._refreshMediaViews(true);
         this._refreshWeatherViews(true);
-        if (this._page === "Dashboard" && this._calViews) this._updateCalendar();
+        if (targetPage && PAGES.indexOf(targetPage) !== -1 && this._page !== targetPage) {
+            this._switchPage(targetPage, true);
+        } else {
+            if (this._page === "Dashboard" && this._calViews) this._updateCalendar();
+            if (this._page === "Chrono") this._onEnterChronoTab();
+        }
         this._fetchMedia(true);
         this._fetchDisk();
         this._fetchWeather(false);
@@ -2230,6 +3098,14 @@ MintIsland.prototype = {
         if (DATA_CACHE.activePanel === this) DATA_CACHE.activePanel = null;
     }
 };
+
+function GtkPolicyNever() {
+    try { return imports.gi.Gtk.PolicyType.NEVER; } catch (e) { return 2; }
+}
+
+function GtkPolicyAutomatic() {
+    try { return imports.gi.Gtk.PolicyType.AUTOMATIC; } catch (e) { return 1; }
+}
 
 function main(metadata, orientation, panelHeight, instanceId) {
     return new MintIsland(metadata, orientation, panelHeight, instanceId);

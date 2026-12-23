@@ -1,0 +1,5 @@
+edge-tts>=7.0.0
+requests>=2.31.0
+webrtcvad-wheels>=2.0.14
+vosk>=0.3.45
+

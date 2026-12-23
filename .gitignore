@@ -1,0 +1,12 @@
+# Ambientes Python e caches
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+
+# Logs, arquivos temporários e segredos locais
+*.log
+*.tmp
+config.env
+.env
