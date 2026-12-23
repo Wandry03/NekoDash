@@ -35,6 +35,7 @@ from memory import (
     mark_boot_greeted,
     save_today_conversation_id,
 )
+from model_router import ModelRouter, short_model_name
 from stt import preload_local_whisper, transcribe_wav, unload_local_whisper
 from pc_actions import try_handle_local_action
 from tts import speak_text
@@ -95,9 +96,10 @@ class ChronoWorker:
         except ValueError:
             self.idle_timeout = 240
 
+        self.router = ModelRouter(self.config, log_fn=log_debug)
         self.agy = AgyClient(
             system_prompt_path=SYSTEM_PROMPT_PATH,
-            model=self.config.get("AGY_MODEL", "Gemini Hydrogen (Low)"),
+            model=self.router.fast_model,
             effort=self.config.get("AGY_EFFORT", ""),
             mode=self.config.get("AGY_MODE", "auto"),
             conversation_id=load_today_conversation_id(),
@@ -128,11 +130,27 @@ class ChronoWorker:
         with self.state_lock:
             return self.draining and not self.busy
 
+    def _emit_model_info(self, model: str, reason: str, quota=None) -> None:
+        q = quota or self.router.current_quota()
+        emit({
+            "event": "model",
+            "model": model,
+            "short": short_model_name(model),
+            "reason": reason,
+            "gemini_pct": q.gemini_min if q.valid else -1,
+            "claude_pct": q.claude_min if q.valid else -1,
+        })
+
     def _start_background_prewarm(self) -> None:
-        """Pré-aquece Whisper local + processo/cache do agy em paralelo ao abrir a aba."""
+        """Pré-aquece Whisper local + cota + processo agy em paralelo ao abrir a aba."""
         def _warm_stt() -> None:
             if not self._should_shutdown_now():
                 preload_local_whisper(self.config, log_fn=log_debug)
+
+        def _warm_quota() -> None:
+            if not self._should_shutdown_now():
+                q = self.router.refresh_quota_sync()
+                self._emit_model_info(self.agy.model, "pronto", q)
 
         def _warm_agy() -> None:
             if not self._should_shutdown_now():
@@ -141,6 +159,7 @@ class ChronoWorker:
                     save_today_conversation_id(self.agy.conversation_id)
 
         threading.Thread(target=_warm_stt, daemon=True).start()
+        threading.Thread(target=_warm_quota, daemon=True).start()
         threading.Thread(target=_warm_agy, daemon=True).start()
 
     def _stdin_reader(self) -> None:
@@ -290,6 +309,7 @@ class ChronoWorker:
             mood, reply_text, action_summary = local_res
             try:
                 emit({"event": "transcript", "role": "user", "text": user_text})
+                emit({"event": "model", "model": "Local", "short": "Local · 0 tok", "reason": "ação rápida", "gemini_pct": -1, "claude_pct": -1})
                 self.set_state("acting")
                 emit({"event": "action", "summary": action_summary})
                 shown = False
@@ -314,6 +334,10 @@ class ChronoWorker:
 
         try:
             emit({"event": "transcript", "role": "user", "text": user_text})
+            selected_model, reason, quota = self.router.choose_model(user_text)
+            self.agy.set_model(selected_model)
+            self._emit_model_info(selected_model, reason, quota)
+            log_debug(f"Roteador -> {selected_model} ({reason})")
             self.set_state("thinking")
             t0 = time.monotonic()
 
@@ -453,6 +477,7 @@ class ChronoWorker:
 
         self.set_state("booting")
         emit({"event": "ready", "voice": self.tts_voice, "agy_ok": self.agy.is_available()})
+        self._emit_model_info(self.agy.model, "pronto")
 
         # Pré-aquece Whisper local + agy em paralelo (zero atraso quando você terminar de falar!)
         self._start_background_prewarm()

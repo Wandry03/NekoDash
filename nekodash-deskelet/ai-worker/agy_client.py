@@ -458,6 +458,20 @@ class AgyClient:
         mood, clean = parse_mood_and_text(raw)
         return mood, clean, actions
 
+    def set_model(self, new_model: str) -> bool:
+        """Troca dinamicamente o modelo do `agy` preservando o conversation_id."""
+        target = (new_model or "").strip()
+        if not target or target == self.model:
+            return False
+        with self._lock:
+            if target == self.model:
+                return False
+            self._log(f"Trocando modelo agy: {self.model} -> {target} (conv={self.conversation_id or 'nova'})")
+            self.close()
+            self.model = target
+            self._warmed = False
+            return True
+
     def reset_session(self) -> None:
         with self._lock:
             self.close()

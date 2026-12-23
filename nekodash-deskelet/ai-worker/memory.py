@@ -48,7 +48,12 @@ WHISPER_MODEL=
 TTS_VOICE=pt-BR-ThalitaMultilingualNeural
 TTS_RATE=+4%
 
-# Modelo do Antigravity CLI (ex.: Gemini Hydrogen (Low), Gemini Carbon (Low), Gemini Neon (Low))
+# Modelo padrão / roteamento inteligente da Chrono
+AGY_SMART_ROUTING=1
+AGY_MODEL_FAST=Gemini Hydrogen (Low)
+AGY_MODEL_SMART=Claude Sonnet 5.5 (Low)
+AGY_MODEL_SMART_FALLBACK=Gemini Carbon (Low)
+AGY_QUOTA_LOW_THRESHOLD=25
 AGY_MODEL=Gemini Hydrogen (Low)
 AGY_EFFORT=
 
@@ -104,6 +109,11 @@ def load_config_env() -> dict[str, str]:
         "AGY_MODEL",
         "AGY_EFFORT",
         "AGY_MODE",
+        "AGY_SMART_ROUTING",
+        "AGY_MODEL_FAST",
+        "AGY_MODEL_SMART",
+        "AGY_MODEL_SMART_FALLBACK",
+        "AGY_QUOTA_LOW_THRESHOLD",
         "IDLE_TIMEOUT_SEC",
     ]:
         if k in os.environ and os.environ[k] != "":

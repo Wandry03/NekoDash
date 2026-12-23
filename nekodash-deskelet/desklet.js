@@ -1363,6 +1363,9 @@ MintIsland.prototype = {
         this._aiFocusCallback = null;
         this._wakeApi = null;
         this._wakeEnabled = false;
+        this._aiModelShort = "Hydrogen";
+        this._aiModelReason = "";
+        this._aiModelFull = "Gemini Hydrogen (Low)";
 
         DATA_CACHE.activePanel = this;
 
@@ -2328,8 +2331,14 @@ MintIsland.prototype = {
         dot.set_style("border-radius: 4px; background-color: " + THEME.textMuted + ";");
         let titleLbl = label("CHRONO", 11, THEME.textPrimary, "bold");
         titleLbl.set_y_align(Clutter.ActorAlign.CENTER);
-        let badgeLbl = label("sob demanda", 10, THEME.textSecondary, "normal", { width: rightInner - 238, ellipsize: true });
-        badgeLbl.set_y_align(Clutter.ActorAlign.CENTER);
+
+        // Pill dinâmico exibindo o modelo de IA ativo no momento
+        let modelPill = box(false, "padding: 3px 9px; border-radius: 10px; background-color: " + THEME.pillBg + ";");
+        modelPill.set_y_align(Clutter.ActorAlign.CENTER);
+        let modelLbl = label("✦ Hydrogen", 10, THEME.accent, "bold", { ellipsize: true });
+        modelPill.add_child(modelLbl);
+
+        let spacer = new St.Widget({ x_expand: true });
 
         // Toggle estilo NekoDash para ligar/desligar "Chrono, acorde / dormir"
         let wakeBtn = new St.Button({ reactive: true, can_focus: false });
@@ -2364,7 +2373,8 @@ MintIsland.prototype = {
 
         topBar.add_child(dot);
         topBar.add_child(titleLbl);
-        topBar.add_child(badgeLbl);
+        topBar.add_child(modelPill);
+        topBar.add_child(spacer);
         topBar.add_child(wakeBtn);
         topBar.add_child(newBtn);
         chatCard.add_child(topBar);
@@ -2422,7 +2432,8 @@ MintIsland.prototype = {
             micIcon: micIcon,
             micText: micText,
             dot: dot,
-            badgeLbl: badgeLbl,
+            modelPill: modelPill,
+            modelLbl: modelLbl,
             wakeBtn: wakeBtn,
             wakeSwitch: wakeSwitch,
             wakeLbl: wakeLbl,
@@ -2433,6 +2444,7 @@ MintIsland.prototype = {
         };
 
         this._syncWakeToggleUi();
+        this._syncModelPillUi();
         this._appendChronoNotice("Chrono pronta sob demanda. Fale ao entrar ou digite abaixo.");
         return body;
     },
@@ -2589,6 +2601,30 @@ MintIsland.prototype = {
         this._sendChronoCmd({ cmd: "drain_and_shutdown" });
     },
 
+    _syncModelPillUi: function() {
+        if (!this._aiViews || !this._aiViews.modelLbl || !this._aiViews.modelPill) return;
+        let name = this._aiModelShort || "Hydrogen";
+        let low = (this._aiModelFull || name).toLowerCase();
+        let bg = THEME.pillBg;
+        let fg = THEME.accent;
+        if (low.indexOf("sonnet") !== -1 || low.indexOf("opus") !== -1 || low.indexOf("claude") !== -1) {
+            bg = "rgba(194, 184, 245, 0.16)";
+            fg = "#d4ccfa";
+        } else if (low.indexOf("carbon") !== -1 || low.indexOf("neon") !== -1) {
+            bg = "rgba(122, 166, 242, 0.16)";
+            fg = "#a8c7fa";
+        } else if (low.indexOf("local") !== -1) {
+            bg = "rgba(116, 214, 174, 0.14)";
+            fg = "#8ee2be";
+        }
+        let suffix = (this._aiModelReason && this._aiModelReason !== "pronto" && this._aiModelReason !== "rápido" && this._aiModelReason !== "fixo")
+            ? " · " + this._aiModelReason
+            : "";
+        this._aiViews.modelPill.set_style("padding: 3px 9px; border-radius: 10px; background-color: " + bg + ";");
+        this._aiViews.modelLbl.set_style("font-size: 10px; font-weight: bold; color: " + fg + ";");
+        this._aiViews.modelLbl.set_text("✦ " + name + suffix);
+    },
+
     _handleChronoEvent: function(ev) {
         if (!ev || !ev.event) return;
         if (ev.event === "state") {
@@ -2598,6 +2634,11 @@ MintIsland.prototype = {
             }
             this._updateChronoStatusUi();
             this._syncChronoAnim();
+        } else if (ev.event === "model") {
+            this._aiModelFull = ev.model || "";
+            this._aiModelShort = ev.short || ev.model || "Auto";
+            this._aiModelReason = ev.reason || "";
+            this._syncModelPillUi();
         } else if (ev.event === "level") {
             this._aiRms = Math.max(0, Math.min(1, Number(ev.rms) || 0));
             this._aiRmsSource = ev.source || "";
@@ -2742,7 +2783,6 @@ MintIsland.prototype = {
         };
         let info = map[s] || map.idle;
         v.statusLbl.set_text(info.text);
-        v.badgeLbl.set_text(info.badge);
         v.dot.set_style("border-radius: 4px; background-color: " + info.dot + ";");
         v.micText.set_text(info.btn);
         v.micBtn.set_style(
