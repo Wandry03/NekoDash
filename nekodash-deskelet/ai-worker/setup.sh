@@ -20,6 +20,17 @@ fi
 
 "$VENV_DIR/bin/python" -c "import sys; sys.path.insert(0, '$SCRIPT_DIR'); import memory; memory.ensure_dirs()"
 
+# Baixa modelo leve Vosk PT-BR (~31 MB) para os comandos "Chrono, acorde / dormir"
+VOSK_DIR="$HOME/.local/share/nekodash-ai/vosk"
+if [[ ! -d "$VOSK_DIR/vosk-model-small-pt-0.3" ]]; then
+    mkdir -p "$VOSK_DIR"
+    echo "==> Baixando modelo leve Vosk PT-BR para wake-word..."
+    ZIP_TMP="$(mktemp --suffix=.zip)"
+    curl -fsSL "https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip" -o "$ZIP_TMP"
+    python3 -c "import zipfile; zipfile.ZipFile('$ZIP_TMP').extractall('$VOSK_DIR')"
+    rm -f "$ZIP_TMP"
+fi
+
 echo ""
 echo "==> Ambiente da Chrono pronto!"
 echo "    Configuração : $CONFIG_FILE"
@@ -28,17 +39,17 @@ echo ""
 echo "Próximos passos recomendados:"
 echo "  1. (STT rápido na nuvem) Crie uma chave gratuita em https://console.groq.com/keys"
 echo "     e coloque em GROQ_API_KEY=... dentro de $CONFIG_FILE"
-echo "  2. (Opcional - Plano B offline) Para instalar o whisper.cpp local (~57 MB), rode:"
+echo "  2. (Opcional - Plano B offline PT-BR) Para instalar o Whisper small local (~181 MB), rode:"
 echo "     bash \"$SCRIPT_DIR/setup.sh\" --with-whisper"
 
 if [[ "${1:-}" == "--with-whisper" ]]; then
     WHISPER_DIR="$HOME/.local/share/nekodash-ai/whisper"
     mkdir -p "$WHISPER_DIR"
     echo ""
-    echo "==> Instalando pywhispercpp e baixando modelo leve ggml-base-q5_1.bin (~57 MB)..."
+    echo "==> Instalando pywhispercpp e baixando modelo ggml-small-q5_1.bin (~181 MB)..."
     "$VENV_DIR/bin/pip" install --quiet pywhispercpp
     curl -L --fail --progress-bar \
-        "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin" \
-        -o "$WHISPER_DIR/ggml-base-q5_1.bin"
-    echo "==> Plano B local (pywhispercpp + ggml-base-q5_1.bin) pronto!"
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin" \
+        -o "$WHISPER_DIR/ggml-small-q5_1.bin"
+    echo "==> Plano B local (pywhispercpp + ggml-small-q5_1.bin) pronto!"
 fi

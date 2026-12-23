@@ -3,6 +3,7 @@
   "name": "NekoDash",
   "description": "Painel flutuante NekoDash para Cinnamon (Super+Shift+D)",
   "version": "1.1.0",
+  "author": "Wandry Nunes (Wandry03)",
   "url": "https://github.com/Wandry03/NekoDash",
   "cinnamon-version": ["5.4", "5.6", "5.8", "6.0", "6.2", "6.4", "6.6", "6.8"]
 }

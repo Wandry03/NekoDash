@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Orquestrador NDJSON da Chrono (conversa contínua hands-free + prewarm + Graceful Drain)."""
+"""Orquestrador NDJSON da Chrono — NekoDash v1.1.0 (Copyright (c) 2026 Wandry Nunes / Wandry03)."""
 
 from __future__ import annotations
 

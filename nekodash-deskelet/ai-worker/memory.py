@@ -232,7 +232,7 @@ def build_memory_context() -> str:
     return (
         f"## Contexto Atual\n"
         f"- Data/hora local: {now_str}\n"
-        f"- Usuário Linux: {os.environ.get('USER', 'storm')}\n"
+        f"- Usuário Linux: {os.environ.get('USER', 'usuario')}\n"
         f"- Home: {Path.home()}\n\n"
         f"## Memória do Usuário ({PROFILE_PATH})\n"
         f"{profile}\n\n"

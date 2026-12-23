@@ -21,7 +21,7 @@ Este documento define a **Fase 1** de um ecossistema pessoal de assistentes:
 
 1. **Identidade:** **Chrono**, tom descontraído e amigável, feita para bater papo leve e ajudar no dia a dia.
 2. **100% conversável por voz (Entrada + Saída):** você fala pelo microfone e a Chrono responde em áudio PT-BR natural (`edge-tts`), com o avatar reagindo em tempo real.
-3. **Usa o Antigravity que você já paga:** integração direta via CLI oficial `agy` (`/home/storm/.local/bin/agy`), sem chave de API cobrada à parte.
+3. **Usa o Antigravity que você já paga:** integração direta via CLI oficial `agy` (`~/.local/bin/agy`), sem chave de API cobrada à parte.
 4. **Sob demanda (nunca ligada o tempo todo):**
    - Abrir o NekoDash no `Dashboard`, `Mídia` ou `Desempenho` **não** inicia a Chrono (0 MB de RAM extra, 0% de CPU).
    - A Chrono **só inicializa quando você entra na aba dela**.

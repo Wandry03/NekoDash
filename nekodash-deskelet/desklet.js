@@ -1,3 +1,4 @@
+// NekoDash v1.1.0 — Copyright (c) 2026 Wandry Nunes (Wandry03) (https://github.com/Wandry03/NekoDash)
 const Desklet = imports.ui.desklet;
 const St = imports.gi.St;
 const Clutter = imports.gi.Clutter;

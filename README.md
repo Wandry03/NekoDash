@@ -144,11 +144,11 @@ Depois, em **Configurações do Sistema → Extensões → Gerenciar**, ative **
 
 Veja o documento técnico completo da assistente (incluindo o planejamento da **Etapa 6 — Personalidades Alternáveis** e da **Fase 2 — Jarvis em celular dedicado**) em [ASSISTENTE_IA.md](ASSISTENTE_IA.md).
 
-## Compatibilidade e licença
+## Autor, compatibilidade e licença
 
-Os `metadata.json` declaram compatibilidade com Cinnamon 5.4 a 6.8 (validação efetiva em Cinnamon 6.6.9). O Caelestia Shell serve apenas como referência visual; nenhum arquivo ou asset GPL foi copiado.
-
-Este repositório ainda não define uma licença própria. Adicione um arquivo `LICENSE` antes de redistribuir a terceiros.
+- **Autor:** Wandry Nunes ([Wandry03](https://github.com/Wandry03))
+- **Compatibilidade:** os `metadata.json` declaram compatibilidade com Cinnamon 5.4 a 6.8 (validação efetiva em Cinnamon 6.6.9). O Caelestia Shell serve apenas como referência visual; nenhum arquivo ou asset GPL foi copiado.
+- **Licença:** distribuído sob a licença **MIT** — veja [LICENSE](LICENSE).
 
 ## Referências
 
