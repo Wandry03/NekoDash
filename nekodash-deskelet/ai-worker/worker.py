@@ -95,6 +95,10 @@ class ChronoWorker:
             self.idle_timeout = int(self.config.get("IDLE_TIMEOUT_SEC") or "240")
         except ValueError:
             self.idle_timeout = 240
+        try:
+            self.silence_sec = max(0.8, min(3.5, float(self.config.get("MIC_SILENCE_SEC") or "1.35")))
+        except ValueError:
+            self.silence_sec = 1.35
 
         self.router = ModelRouter(self.config, log_fn=log_debug)
         self.agy = AgyClient(
@@ -448,9 +452,9 @@ class ChronoWorker:
                 stop_event=self.stop_listen_event,
                 cancel_event=self.cancel_turn_event,
                 on_rms=lambda r: self._emit_rms("mic", r),
-                silence_sec=0.68,
+                silence_sec=self.silence_sec,
                 max_wait_speech_sec=45.0,
-                max_speech_sec=25.0,
+                max_speech_sec=40.0,
             )
         except Exception as exc:
             log_debug(f"Microfone erro: {exc}")
@@ -502,7 +506,7 @@ class ChronoWorker:
 
     def run(self) -> None:
         try:
-            CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            ACTIVE_LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
             ACTIVE_LOCK_PATH.write_text(f"{os.getpid()}\n", encoding="utf-8")
         except OSError:
             pass

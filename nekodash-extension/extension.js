@@ -37,6 +37,10 @@ function _wakeEnabledPath() {
 }
 
 function _wakePidPath() {
+    let xdg = GLib.getenv("XDG_RUNTIME_DIR");
+    if (xdg) {
+        return GLib.build_filenamev([xdg, "nekodash-ai", "wake_daemon.pid"]);
+    }
     return GLib.build_filenamev([_cacheDir(), "wake_daemon.pid"]);
 }
 
@@ -230,7 +234,11 @@ function enable() {
     });
     _startCmdMonitor();
     if (_isWakeEnabled()) {
-        _startWakeDaemon();
+        // Pequeno atraso no login para garantir PipeWire pronto antes do wake_daemon
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1200, () => {
+            if (_isWakeEnabled()) _startWakeDaemon();
+            return GLib.SOURCE_REMOVE;
+        });
     }
 }
 

@@ -367,6 +367,63 @@ APP_CATALOG: list[tuple[tuple[str, ...], list[str], str]] = [
     (("vscode", "vs code", "visual studio"), ["code"], "VS Code"),
 ]
 
+# Catálogo de fechamento seguro: (palavras-chave, wm_class, pkill_exact, rótulo)
+CLOSE_APP_CATALOG: list[tuple[tuple[str, ...], str, str, str]] = [
+    (("spotify", "espotifai"), "spotify", "spotify", "Spotify"),
+    (("brave", "navegador", "browser"), "brave-browser", "brave", "Brave"),
+    (("antigravity", "anti gravity", "antigravidade", "antigravit"), "antigravity-app", "antigravity-app", "Antigravity"),
+    (("vscode", "vs code", "visual studio"), "vscode", "code", "VS Code"),
+    (("firefox",), "firefox", "firefox", "Firefox"),
+    (("calculadora",), "gnome-calculator", "gnome-calculator", "Calculadora"),
+    (("terminal",), "gnome-terminal", "gnome-terminal-server", "Terminal"),
+    (("arquivos", "gerenciador de arquivos", "nemo", "pastas"), "nemo.nemo", "", "Arquivos"),
+    (("discord",), "discord", "Discord", "Discord"),
+]
+
+
+def close_application(wm_class_match: str, pkill_exact: str, label: str) -> tuple[str, str, str]:
+    """Fecha um aplicativo de forma limpa (wmctrl -ic por WM_CLASS + pkill -TERM se persistir)."""
+    closed_any = False
+    wm_target = wm_class_match.lower()
+
+    if shutil.which("wmctrl"):
+        try:
+            res = subprocess.run(["wmctrl", "-lx"], capture_output=True, text=True, timeout=3, env=_gui_env())
+            if res.returncode == 0:
+                for line in res.stdout.splitlines():
+                    parts = line.split(None, 4)
+                    if len(parts) < 3:
+                        continue
+                    win_id = parts[0]
+                    wclass = parts[2].lower()
+                    # Nunca fecha o desktop do Nemo
+                    if "nemo-desktop" in wclass:
+                        continue
+                    if wm_target in wclass:
+                        r2 = subprocess.run(["wmctrl", "-ic", win_id], capture_output=True, timeout=2, env=_gui_env())
+                        if r2.returncode == 0:
+                            closed_any = True
+        except Exception as exc:
+            log_error("CLOSE_APP", f"Falha no wmctrl ao fechar {label}", exc=exc)
+
+    if closed_any:
+        time.sleep(0.55)
+
+    # Se ainda houver processo vivo (ex: Spotify indo pra bandeja ou Brave sem janela), encerra via SIGTERM
+    if pkill_exact:
+        try:
+            still_alive = subprocess.run(["pgrep", "-x", pkill_exact], capture_output=True, timeout=2).returncode == 0
+            if still_alive:
+                subprocess.run(["pkill", "-TERM", "-x", pkill_exact], capture_output=True, timeout=3)
+                closed_any = True
+        except Exception as exc:
+            log_error("CLOSE_APP", f"Falha no pkill ao fechar {label}", exc=exc)
+
+    if closed_any:
+        return "proud", f"Prontinho! Fechei o {label} pra você.", f"Fechando {label}…"
+
+    return "happy", f"O {label} já estava fechado!", f"{label} não estava aberto"
+
 
 def _extract_music_query(text_orig: str) -> str:
     patterns = [
@@ -418,7 +475,14 @@ def try_handle_local_action(user_text: str, config: dict[str, str] | None = None
     default_sp = cfg.get("SPOTIFY_DEFAULT_URI", DEFAULT_SPOTIFY_PLAYLIST)
 
     wants_open = bool(re.search(r"\b(abre|abrir|abra|inicia|iniciar|executa|executar|entra|entrar|acessa|acessar)\b", norm))
+    wants_close = bool(re.search(r"\b(fecha|feche|fechar|encerra|encerre|encerrar|finaliza|finalizar|mata|matar)\b", norm))
     wants_browser = any(w in norm for w in ("navegador", "brave", "aba", "site"))
+
+    # 0. Fechar aplicativos (Spotify, Brave, Antigravity, VS Code, Terminal, Arquivos, Calculadora...)
+    if wants_close and not any(w in norm for w in ("chrono", "crono", "nekodash", "painel")):
+        for keywords, wm_cls, pkill_name, label in CLOSE_APP_CATALOG:
+            if any(k in norm for k in keywords):
+                return close_application(wm_cls, pkill_name, label)
 
     # 1. Antigravity
     if any(w in norm for w in ("antigravity", "anti gravity", "antigravidade", "antigravit", "antigrav")) and (

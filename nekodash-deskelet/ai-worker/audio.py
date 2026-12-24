@@ -206,10 +206,10 @@ def record_utterance_wav(
 
             # Decisão híbrida de voz: WebRTC VAD + margem sobre o ruído ambiente
             start_thresh = max(noise_floor * 2.15, noise_floor + 0.016)
-            keep_thresh = max(noise_floor * 1.60, noise_floor + 0.010)
+            keep_thresh = max(noise_floor * 1.45, noise_floor + 0.009)
             if speech_started and peak_speech_rms > start_thresh * 1.4:
                 # Limiar de manutenção acompanha parcialmente a força da fala atual
-                keep_thresh = max(keep_thresh, noise_floor + (peak_speech_rms - noise_floor) * 0.16)
+                keep_thresh = max(keep_thresh, noise_floor + (peak_speech_rms - noise_floor) * 0.13)
 
             vad_ok = True
             if vad is not None:

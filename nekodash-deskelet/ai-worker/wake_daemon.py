@@ -34,8 +34,10 @@ except ImportError:
 
 WAKE_ENABLED_PATH = CONFIG_DIR / "wake_enabled"
 CMD_FILE_PATH = CACHE_DIR / "cmd.json"
-ACTIVE_LOCK_PATH = CACHE_DIR / "chrono_active.lock"
-PID_PATH = CACHE_DIR / "wake_daemon.pid"
+_RUNTIME_BASE = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+RUNTIME_DIR = (_RUNTIME_BASE / "nekodash-ai") if _RUNTIME_BASE.is_dir() else CACHE_DIR
+ACTIVE_LOCK_PATH = RUNTIME_DIR / "chrono_active.lock"
+PID_PATH = RUNTIME_DIR / "wake_daemon.pid"
 LOG_PATH = CACHE_DIR / "wake.log"
 VOSK_MODEL_DIR = Path.home() / ".local" / "share" / "nekodash-ai" / "vosk" / "vosk-model-small-pt-0.3"
 
@@ -107,12 +109,17 @@ def is_wake_enabled() -> bool:
         return False
 
 
-def _pid_alive(pid: int) -> bool:
+def _pid_matches(pid: int, expected_substr: str) -> bool:
+    """Verifica se o PID está vivo E realmente pertence ao script esperado (imune a PID reaproveitado pós-boot)."""
     if pid <= 1:
         return False
     try:
         os.kill(pid, 0)
-        return True
+    except OSError:
+        return False
+    try:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\x00", b" ").decode(errors="ignore")
+        return expected_substr in cmdline
     except OSError:
         return False
 
@@ -122,7 +129,7 @@ def is_chrono_active() -> bool:
     try:
         raw = ACTIVE_LOCK_PATH.read_text(encoding="utf-8").strip()
         pid = int(raw)
-        if _pid_alive(pid):
+        if _pid_matches(pid, "worker.py"):
             return True
         ACTIVE_LOCK_PATH.unlink(missing_ok=True)
     except Exception:
@@ -144,10 +151,11 @@ def send_nekodash_action(action: str) -> None:
 
 
 def acquire_single_instance() -> bool:
+    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     try:
         old = int(PID_PATH.read_text(encoding="utf-8").strip())
-        if old != os.getpid() and _pid_alive(old):
+        if old != os.getpid() and _pid_matches(old, "wake_daemon.py"):
             return False
     except Exception:
         pass
@@ -242,6 +250,8 @@ def main() -> None:
 
                     raw_buf = _read_exact(proc.stdout, FRAME_BYTES)
                     if len(raw_buf) < FRAME_BYTES:
+                        # PipeWire ainda inicializando no boot: aguarda 1s antes de tentar de novo
+                        time.sleep(1.0)
                         break
 
                     frames += 1

@@ -60,6 +60,9 @@ AGY_EFFORT=
 # Modo de chamada ao agy: auto (tenta stream persistente e faz fallback por turno), stream ou turn
 AGY_MODE=auto
 
+# Tempo de silêncio (em segundos) para encerrar sua fala automaticamente (padrão: 1.35)
+MIC_SILENCE_SEC=1.35
+
 # Auto-desligamento se ficar ociosa sem falar (em segundos; 0 = desabilita)
 IDLE_TIMEOUT_SEC=240
 """
@@ -115,6 +118,7 @@ def load_config_env() -> dict[str, str]:
         "AGY_MODEL_SMART_FALLBACK",
         "AGY_QUOTA_LOW_THRESHOLD",
         "SPOTIFY_DEFAULT_URI",
+        "MIC_SILENCE_SEC",
         "IDLE_TIMEOUT_SEC",
     ]:
         if k in os.environ and os.environ[k] != "":

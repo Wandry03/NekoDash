@@ -18,7 +18,7 @@ GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 DEFAULT_WHISPER_DIR = Path.home() / ".local" / "share" / "nekodash-ai" / "whisper"
 INITIAL_PROMPT = (
     "Olá Chrono, tudo bem? Chrono, acorde. Chrono, dormir. "
-    "Abrir Antigravity, abrir Spotify, tocar música, abrir Brave, YouTube, GitHub, "
+    "Abrir e fechar Spotify, tocar música, abrir e fechar Brave, YouTube, GitHub, Antigravity, "
     "trocar para modelo Claude, Sonnet, Hydrogen, Carbon, modo automático, português do Brasil."
 )
 NOISE_TAG_RE = re.compile(r"^[\[\(][^\]\)]{1,32}[\]\)]\.?$")
