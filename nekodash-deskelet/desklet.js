@@ -1086,8 +1086,9 @@ function drawChronoAvatar(cr, w, h, st) {
         let sx = state === "speaking" ? scale * (1 - rms * 0.011) : scale;
         cr.save();
         cr.translate(cx, cy + breathe + talkBounce);
-        if (isFidgeting) cr.rotate(Math.sin(phase * 1.4) * 0.028);
-        else if (state === "speaking") cr.rotate(Math.sin(phase * 2.0) * rms * 0.016);
+        if (isFidgeting) cr.rotate(Math.sin(phase * 1.5) * 0.038);
+        else if (state === "thinking" || state === "transcribing") cr.rotate(Math.sin(phase * 1.1) * 0.024);
+        else if (state === "speaking") cr.rotate(Math.sin(phase * 2.0) * rms * 0.018);
         cr.scale(sx, sy);
         Gdk.cairo_set_source_pixbuf(cr, sprite, -pw / 2, -ph / 2);
         cr.paint();
@@ -1223,17 +1224,72 @@ function drawChronoAvatar(cr, w, h, st) {
         cr.restore();
     }
 
-    // Overlays procedurais sutis e monocromáticos
+    // Overlays procedurais animados em Cairo (trabalhando, pensando e brilhos)
     if (state === "acting") {
         for (let i = 0; i < 4; i++) {
             let t = ((phase * 0.65 + i * 0.27) % 1.0);
             let px = cx - 26 + i * 17 + Math.sin(phase * 2.0 + i) * 2.5;
             let py = cy + 80 - t * 22;
-            let alpha = Math.sin(t * Math.PI) * 0.68;
-            setColor(cr, THEME.rgb.accent, alpha);
-            roundedRect(cr, px - 2.2, py - 1.1, 4.4, 2.2, 1.1);
+            let alpha = Math.sin(t * Math.PI) * 0.76;
+            setColor(cr, [0.88, 0.94, 1.0], alpha);
+            roundedRect(cr, px - 2.4, py - 1.2, 4.8, 2.4, 1.2);
             cr.fill();
         }
+    } else if (state === "thinking" || state === "transcribing" || state === "booting") {
+        // Balãozinho de pensamento limpo com 3 pontinhos animados
+        let bx = cx + 44;
+        let by = cy - 72;
+        let bw = 38;
+        let bh = 20;
+        // Duas bolinhas pequenas conectando ao avatar
+        setColor(cr, [0.11, 0.11, 0.13], 0.95);
+        cr.newPath(); cr.arc(bx + 1, by + bh + 9, 2.2, 0, Math.PI * 2); cr.fill();
+        cr.newPath(); cr.arc(bx + 6, by + bh + 4, 3.2, 0, Math.PI * 2); cr.fill();
+        setColor(cr, THEME.rgb.accent, 0.34);
+        cr.setLineWidth(1.0);
+        cr.newPath(); cr.arc(bx + 1, by + bh + 9, 2.2, 0, Math.PI * 2); cr.stroke();
+        cr.newPath(); cr.arc(bx + 6, by + bh + 4, 3.2, 0, Math.PI * 2); cr.stroke();
+
+        // Cápsula do balãozinho
+        roundedRect(cr, bx, by, bw, bh, 10);
+        setColor(cr, [0.11, 0.11, 0.13], 0.96);
+        cr.fillPreserve();
+        setColor(cr, THEME.rgb.accent, 0.36);
+        cr.setLineWidth(1.1);
+        cr.stroke();
+
+        // 3 pontinhos quicando em onda suave
+        for (let i = 0; i < 3; i++) {
+            let wave = Math.sin(phase * 3.4 - i * 0.95);
+            let dy = wave * 2.6;
+            let alpha = 0.55 + 0.45 * (0.5 + 0.5 * wave);
+            setColor(cr, [0.88, 0.91, 0.98], alpha);
+            cr.newPath();
+            cr.arc(bx + 10 + i * 9, by + bh / 2 + dy, 2.3, 0, Math.PI * 2);
+            cr.fill();
+        }
+    }
+
+    // Brilhos cintilantes (estrelinhas 4 pontas) nos estados felizes / orgulhosos ou fidget pronto
+    if (state !== "offline" && state !== "error" && !isBusy && (mood === "happy" || mood === "proud" || isFidgeting)) {
+        let stars = [
+            [cx - 64, cy - 50, 6.0, 0.0],
+            [cx + 66, cy - 34, 4.8, 1.7],
+            [cx - 56, cy - 18, 3.6, 3.1]
+        ];
+        stars.forEach((pt) => {
+            let px = pt[0], py = pt[1], r = pt[2], offset = pt[3];
+            let sp = 0.45 + 0.55 * Math.sin(phase * 3.2 + offset);
+            let sr = r * (0.82 + 0.25 * sp);
+            setColor(cr, [0.97, 0.90, 0.64], sp * 0.92);
+            cr.newPath();
+            cr.moveTo(px, py - sr); cr.lineTo(px + sr * 0.28, py - sr * 0.28);
+            cr.lineTo(px + sr, py); cr.lineTo(px + sr * 0.28, py + sr * 0.28);
+            cr.lineTo(px, py + sr); cr.lineTo(px - sr * 0.28, py + sr * 0.28);
+            cr.lineTo(px - sr, py); cr.lineTo(px - sr * 0.28, py - sr * 0.28);
+            cr.closePath();
+            cr.fill();
+        });
     }
 }
 
@@ -2746,9 +2802,14 @@ MintIsland.prototype = {
     _handleChronoEvent: function(ev) {
         if (!ev || !ev.event) return;
         if (ev.event === "state") {
+            let prev = this._aiState;
             this._aiState = ev.state || "idle";
             if (this._aiState !== "listening" && this._aiState !== "speaking") {
                 this._aiRms = 0;
+            }
+            if (this._aiState === "idle" && prev !== "idle") {
+                // Mostra a animação de pronta (fidget + brilhos) logo após pausar
+                this._aiNextFidgetAt = Date.now() + 1800 + Math.random() * 1000;
             }
             this._updateChronoStatusUi();
             this._syncChronoAnim();
@@ -2944,10 +3005,10 @@ MintIsland.prototype = {
                     let doubleBlink = Math.random() < 0.22;
                     this._aiNextBlinkAt = now + (doubleBlink ? 260 : (2400 + Math.random() * 2800));
                 }
-                // Fidgets ocasionais enquanto ociosa
+                // Fidgets naturais enquanto ociosa (pronta / sem ouvir)
                 if (this._aiState === "idle" && now >= this._aiNextFidgetAt) {
-                    this._aiFidgetUntil = now + 1600;
-                    this._aiNextFidgetAt = now + 7000 + Math.random() * 5000;
+                    this._aiFidgetUntil = now + 2200;
+                    this._aiNextFidgetAt = now + 4800 + Math.random() * 2800;
                 }
 
                 if (this._aiViews) {
