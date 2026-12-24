@@ -1023,7 +1023,7 @@ function selectChronoSprite(sprites, state, mood, rms, isBlinking, isFidgeting, 
 
 function drawChronoAvatar(cr, w, h, st) {
     let cx = w / 2;
-    let cy = h / 2 + 4;
+    let cy = h / 2 + 2;
     let phase = st.phase || 0;
     let rms = st.smoothRms || 0;
     let state = st.state || "offline";
@@ -1033,37 +1033,61 @@ function drawChronoAvatar(cr, w, h, st) {
     let isFidgeting = state === "idle" && now < (st.fidgetUntil || 0);
 
     // Respiração suave + bounce sutil durante a fala
-    let breathe = state === "offline" ? 0 : Math.sin(phase * 0.9) * 2.8;
-    let talkBounce = state === "speaking" ? -rms * 5.5 : 0;
-    let listenPulse = state === "listening" ? rms * 6.0 : 0;
+    let breathe = state === "offline" ? 0 : Math.sin(phase * 0.9) * 2.4;
+    let talkBounce = state === "speaking" ? -rms * 4.8 : 0;
+    let isActiveAudio = state === "listening" || state === "speaking";
+    let isBusy = state === "thinking" || state === "transcribing" || state === "acting" || state === "booting";
 
-    // Halo de fundo reativo ao estado
-    let haloR = 76 + listenPulse + (state === "speaking" ? rms * 5.0 : 0);
-    let haloColor = THEME.rgb.accent;
-    let haloAlpha = 0.08;
-    if (state === "listening") { haloColor = [0.46, 0.84, 0.68]; haloAlpha = 0.14 + rms * 0.18; }
-    else if (state === "speaking") { haloColor = [0.76, 0.72, 0.96]; haloAlpha = 0.13 + rms * 0.18; }
-    else if (state === "acting") { haloColor = [0.95, 0.76, 0.44]; haloAlpha = 0.14; }
-    else if (state === "thinking" || state === "transcribing" || state === "booting") { haloColor = [0.64, 0.78, 0.96]; haloAlpha = 0.12 + 0.04 * Math.sin(phase * 2.4); }
-    else if (state === "error") { haloColor = [0.92, 0.42, 0.46]; haloAlpha = 0.16; }
+    // Medalhão arquitetônico monocromático no estilo Caelestia/NekoDash
+    let stageR = 78;
+    let ringR = stageR + (isActiveAudio ? rms * 3.5 : 0);
 
-    setColor(cr, haloColor, haloAlpha);
+    // Fundo circular rebaixado (dá profundidade sem brilho neon)
     cr.newPath();
-    cr.arc(cx, cy + breathe * 0.4, haloR, 0, Math.PI * 2);
+    cr.arc(cx, cy, stageR, 0, Math.PI * 2);
+    setColor(cr, [0.068, 0.068, 0.075], 0.86);
     cr.fill();
+
+    // Halo interno super sutil (apenas na paleta alabastro/grafite)
+    if (isActiveAudio && rms > 0.03) {
+        cr.newPath();
+        cr.arc(cx, cy, stageR - 2, 0, Math.PI * 2);
+        setColor(cr, THEME.rgb.accent, Math.min(0.11, rms * 0.14));
+        cr.fill();
+    }
+
+    // Anel fino externo reativo
+    let ringColor = state === "error" ? [0.85, 0.44, 0.46] : THEME.rgb.accent;
+    let ringAlpha = state === "offline" ? 0.08 : (isActiveAudio ? 0.18 + rms * 0.28 : 0.14);
+    cr.newPath();
+    cr.arc(cx, cy, ringR, 0, Math.PI * 2);
+    setColor(cr, ringColor, ringAlpha);
+    cr.setLineWidth(1.2);
+    cr.stroke();
+
+    // Arco orbital minimalista quando estiver pensando/transcrevendo/executando
+    if (isBusy) {
+        let arcStart = (phase * 0.85) % (Math.PI * 2);
+        cr.newPath();
+        cr.arc(cx, cy, stageR + 1.5, arcStart, arcStart + Math.PI * 0.45);
+        setColor(cr, THEME.rgb.accent, 0.72);
+        cr.setLineWidth(1.8);
+        cr.setLineCap(Cairo.LineCap.ROUND);
+        cr.stroke();
+    }
 
     // Se houver sprites PNG em assets/ai-avatar/, usa o motor PNGTuber
     let sprite = selectChronoSprite(st.sprites, state, mood, rms, isBlinking, isFidgeting, phase);
     if (sprite) {
         let pw = sprite.get_width();
         let ph = sprite.get_height();
-        let scale = Math.min((w - 6) / pw, (h - 6) / ph);
-        let sy = state === "speaking" ? scale * (1 + rms * 0.024) : scale;
-        let sx = state === "speaking" ? scale * (1 - rms * 0.012) : scale;
+        let scale = Math.min((w - 10) / pw, (h - 10) / ph);
+        let sy = state === "speaking" ? scale * (1 + rms * 0.022) : scale;
+        let sx = state === "speaking" ? scale * (1 - rms * 0.011) : scale;
         cr.save();
         cr.translate(cx, cy + breathe + talkBounce);
-        if (isFidgeting) cr.rotate(Math.sin(phase * 1.4) * 0.032);
-        else if (state === "speaking") cr.rotate(Math.sin(phase * 2.0) * rms * 0.018);
+        if (isFidgeting) cr.rotate(Math.sin(phase * 1.4) * 0.028);
+        else if (state === "speaking") cr.rotate(Math.sin(phase * 2.0) * rms * 0.016);
         cr.scale(sx, sy);
         Gdk.cairo_set_source_pixbuf(cr, sprite, -pw / 2, -ph / 2);
         cr.paint();
@@ -1075,7 +1099,6 @@ function drawChronoAvatar(cr, w, h, st) {
         if (isFidgeting) cr.rotate(Math.sin(phase * 1.6) * 0.05);
         else if (state === "speaking") cr.rotate(Math.sin(phase * 2.2) * rms * 0.04);
 
-        // Orelhas estilizadas (Neko/Cyber)
         cr.setLineJoin(Cairo.LineJoin.ROUND);
         cr.setLineCap(Cairo.LineCap.ROUND);
         [-1, 1].forEach((dir) => {
@@ -1090,17 +1113,15 @@ function drawChronoAvatar(cr, w, h, st) {
             cr.setLineWidth(2.2);
             cr.stroke();
 
-            // Interno da orelha
             cr.newPath();
             cr.moveTo(dir * 30, -45);
             cr.lineTo(dir * 46, -61);
             cr.lineTo(dir * 47, -34);
             cr.closePath();
-            setColor(cr, haloColor, 0.42);
+            setColor(cr, THEME.rgb.accent, 0.25);
             cr.fill();
         });
 
-        // Cabeça arredondada
         cr.newPath();
         cr.arc(0, 0, 56, 0, Math.PI * 2);
         setColor(cr, [0.14, 0.14, 0.16], 1);
@@ -1109,12 +1130,10 @@ function drawChronoAvatar(cr, w, h, st) {
         cr.setLineWidth(2.4);
         cr.stroke();
 
-        // Visor interno sutil
         roundedRect(cr, -42, -26, 84, 52, 22);
         setColor(cr, [0.08, 0.08, 0.10], 1);
         cr.fill();
 
-        // Olhos expressivos
         let lookX = isFidgeting ? Math.sin(phase * 1.5) * 6 : (state === "thinking" ? 4 : 0);
         let lookY = state === "thinking" ? -4 : 0;
         let eyeColor = state === "error" ? [0.95, 0.48, 0.50] : THEME.rgb.accent;
@@ -1141,11 +1160,9 @@ function drawChronoAvatar(cr, w, h, st) {
                 cr.arc(x, y, 2.5, 0, Math.PI * 2);
                 cr.fill();
             } else if (state === "acting") {
-                // Olhos focados trabalhando
                 roundedRect(cr, x - 7, y - 3, 14, 6, 3);
                 cr.fill();
             } else {
-                // Olho oval brilhante padrão
                 cr.save();
                 cr.translate(x, y);
                 cr.scale(1, mood === "curious" && ex > 0 ? 1.2 : 1.0);
@@ -1161,14 +1178,12 @@ function drawChronoAvatar(cr, w, h, st) {
             }
         });
 
-        // Bochechas sutis
         if (mood === "happy" || mood === "proud" || state === "speaking") {
             setColor(cr, THEME.rgb.blush, 0.35);
             cr.newPath(); cr.arc(-30, 8, 5, 0, Math.PI * 2); cr.fill();
             cr.newPath(); cr.arc(30, 8, 5, 0, Math.PI * 2); cr.fill();
         }
 
-        // Boca reativa (lip-sync real via rms!)
         setColor(cr, eyeColor, 0.92);
         cr.setLineWidth(2.3);
         if (state === "speaking" && rms > 0.06) {
@@ -1189,14 +1204,12 @@ function drawChronoAvatar(cr, w, h, st) {
             cr.arc(0, 19, 6.5, Math.PI * 1.18, Math.PI * 1.82);
             cr.stroke();
         } else {
-            // Sorrisinho leve padrão
             cr.newPath();
             cr.moveTo(-6, 13);
             cr.curveTo(-2, 16.5, 2, 16.5, 6, 13);
             cr.stroke();
         }
 
-        // Patinhas digitando quando estiver trabalhando no PC (`acting`)
         if (state === "acting") {
             let alt = Math.sin(phase * 9.0) > 0 ? 1 : -1;
             setColor(cr, THEME.rgb.accent, 0.9);
@@ -1210,61 +1223,49 @@ function drawChronoAvatar(cr, w, h, st) {
         cr.restore();
     }
 
-    // Overlays procedurais em Cairo (funcionam tanto no placeholder quanto nos PNGs!)
+    // Overlays procedurais sutis e monocromáticos
     if (state === "acting") {
-        // Partículas holográficas sutis subindo do teclado enquanto executa tarefas
         for (let i = 0; i < 4; i++) {
             let t = ((phase * 0.65 + i * 0.27) % 1.0);
-            let px = cx - 28 + i * 19 + Math.sin(phase * 2.0 + i) * 3;
-            let py = cy + 84 - t * 24;
-            let alpha = Math.sin(t * Math.PI) * 0.78;
-            setColor(cr, [0.88, 0.94, 1.0], alpha);
-            roundedRect(cr, px - 2.5, py - 1.2, 5.0, 2.4, 1.2);
+            let px = cx - 26 + i * 17 + Math.sin(phase * 2.0 + i) * 2.5;
+            let py = cy + 80 - t * 22;
+            let alpha = Math.sin(t * Math.PI) * 0.68;
+            setColor(cr, THEME.rgb.accent, alpha);
+            roundedRect(cr, px - 2.2, py - 1.1, 4.4, 2.2, 1.1);
             cr.fill();
         }
-    } else if (state === "thinking" || state === "transcribing" || state === "booting") {
-        for (let i = 0; i < 3; i++) {
-            let dy = Math.sin(phase * 3.0 - i * 0.9) * 3.5;
-            setColor(cr, haloColor, 0.65 + 0.25 * Math.sin(phase * 3.0 - i));
-            cr.newPath();
-            cr.arc(cx + 50 + i * 11, cy - 52 + dy, 3.2 + i * 0.5, 0, Math.PI * 2);
-            cr.fill();
-        }
-    } else if ((mood === "happy" || mood === "proud") && state !== "offline") {
-        let sp = 0.55 + 0.45 * Math.sin(phase * 3.2);
-        setColor(cr, [0.96, 0.88, 0.58], sp);
-        [[cx - 64, cy - 48, 5.5], [cx + 66, cy - 34, 4.5]].forEach((pt) => {
-            let px = pt[0], py = pt[1], r = pt[2];
-            cr.newPath();
-            cr.moveTo(px, py - r); cr.lineTo(px + r * 0.3, py - r * 0.3);
-            cr.lineTo(px + r, py); cr.lineTo(px + r * 0.3, py + r * 0.3);
-            cr.lineTo(px, py + r); cr.lineTo(px - r * 0.3, py + r * 0.3);
-            cr.lineTo(px - r, py); cr.lineTo(px - r * 0.3, py - r * 0.3);
-            cr.closePath();
-            cr.fill();
-        });
     }
 }
 
 function drawAudioWave(cr, w, h, rms, phase, state) {
-    let bars = 15;
-    let gap = 5;
-    let barW = 4;
+    let bars = 19;
+    let barW = 2.4;
+    let gap = 4.6;
     let totalW = bars * barW + (bars - 1) * gap;
     let startX = (w - totalW) / 2;
     let cy = h / 2;
     let active = state === "listening" || state === "speaking";
-    let color = state === "listening" ? [0.46, 0.84, 0.68] :
-                state === "speaking" ? [0.76, 0.72, 0.96] :
-                THEME.rgb.track;
+    let busy = state === "thinking" || state === "transcribing" || state === "acting" || state === "booting";
 
     for (let i = 0; i < bars; i++) {
         let centerDist = 1 - Math.abs(i - (bars - 1) / 2) / ((bars - 1) / 2);
-        let amp = active
-            ? Math.max(4, (4 + (h - 8) * Math.min(1, rms * 1.35) * (0.45 + 0.55 * centerDist)) * (0.65 + 0.35 * Math.abs(Math.sin(phase * 3.4 + i * 0.7))))
-            : 4;
-        setColor(cr, color, active ? 0.9 : 0.7);
-        roundedRect(cr, startX + i * (barW + gap), cy - amp / 2, barW, amp, 2);
+        let env = 0.35 + 0.65 * centerDist * centerDist;
+        let amp = 3;
+        let color = THEME.rgb.track;
+        let alpha = 0.65;
+
+        if (active) {
+            amp = Math.max(3, (3.5 + (h - 6) * Math.min(1, rms * 1.45) * env) * (0.62 + 0.38 * Math.abs(Math.sin(phase * 3.4 + i * 0.65))));
+            color = THEME.rgb.accent;
+            alpha = 0.92;
+        } else if (busy) {
+            let ripple = 0.5 + 0.5 * Math.sin(phase * 2.6 - i * 0.45);
+            amp = 3 + ripple * 6.5 * env;
+            color = THEME.rgb.textSecondary;
+            alpha = 0.52 + ripple * 0.28;
+        }
+        setColor(cr, color, alpha);
+        roundedRect(cr, startX + i * (barW + gap), cy - amp / 2, barW, amp, barW / 2);
         cr.fill();
     }
 }
@@ -1272,22 +1273,70 @@ function drawAudioWave(cr, w, h, rms, phase, state) {
 function drawMicIcon(cr, w, h, active) {
     let cx = w / 2, cy = h / 2;
     setColor(cr, active ? THEME.rgb.onAccent : THEME.rgb.textPrimary, 1);
-    cr.setLineWidth(1.8);
+    cr.setLineWidth(1.65);
     cr.setLineCap(Cairo.LineCap.ROUND);
+    cr.setLineJoin(Cairo.LineJoin.ROUND);
     if (active) {
-        roundedRect(cr, cx - 5, cy - 5, 10, 10, 2.2);
+        roundedRect(cr, cx - 4.5, cy - 4.5, 9, 9, 2.0);
         cr.fill();
     } else {
-        roundedRect(cr, cx - 3.5, cy - 7.5, 7, 10.5, 3.5);
+        roundedRect(cr, cx - 3.0, cy - 6.8, 6.0, 9.4, 3.0);
         cr.stroke();
         cr.newPath();
-        cr.arc(cx, cy - 0.5, 6.2, 0.1 * Math.PI, 0.9 * Math.PI);
+        cr.arc(cx, cy - 0.6, 5.5, 0.12 * Math.PI, 0.88 * Math.PI);
         cr.stroke();
         cr.newPath();
-        cr.moveTo(cx, cy + 5.7); cr.lineTo(cx, cy + 8.5);
-        cr.moveTo(cx - 3.5, cy + 8.5); cr.lineTo(cx + 3.5, cy + 8.5);
+        cr.moveTo(cx, cy + 4.9); cr.lineTo(cx, cy + 7.4);
+        cr.moveTo(cx - 3.0, cy + 7.4); cr.lineTo(cx + 3.0, cy + 7.4);
         cr.stroke();
     }
+}
+
+function drawSendIcon(cr, w, h) {
+    let cx = w / 2, cy = h / 2;
+    setColor(cr, THEME.rgb.onAccent, 1);
+    cr.setLineWidth(1.85);
+    cr.setLineCap(Cairo.LineCap.ROUND);
+    cr.setLineJoin(Cairo.LineJoin.ROUND);
+    cr.newPath();
+    cr.moveTo(cx, cy + 4.8);
+    cr.lineTo(cx, cy - 4.5);
+    cr.moveTo(cx - 4.0, cy - 0.8);
+    cr.lineTo(cx, cy - 4.8);
+    cr.lineTo(cx + 4.0, cy - 0.8);
+    cr.stroke();
+}
+
+function drawNewChatIcon(cr, w, h) {
+    let cx = w / 2, cy = h / 2;
+    setColor(cr, THEME.rgb.textSecondary, 0.95);
+    cr.setLineWidth(1.55);
+    cr.setLineCap(Cairo.LineCap.ROUND);
+    cr.setLineJoin(Cairo.LineJoin.ROUND);
+    cr.newPath();
+    cr.arc(cx, cy, 5.2, -Math.PI * 0.72, Math.PI * 0.82);
+    cr.stroke();
+    cr.newPath();
+    cr.moveTo(cx - 5.8, cy - 4.4);
+    cr.lineTo(cx - 3.4, cy - 4.2);
+    cr.lineTo(cx - 3.6, cy - 1.8);
+    cr.stroke();
+}
+
+function drawActionIcon(cr, w, h) {
+    let cx = w / 2, cy = h / 2;
+    setColor(cr, THEME.rgb.textSecondary, 0.85);
+    cr.setLineWidth(1.4);
+    cr.setLineCap(Cairo.LineCap.ROUND);
+    cr.setLineJoin(Cairo.LineJoin.ROUND);
+    cr.newPath();
+    cr.moveTo(cx - 3.2, cy - 3.2);
+    cr.lineTo(cx - 3.2, cy + 1.2);
+    cr.lineTo(cx + 3.0, cy + 1.2);
+    cr.moveTo(cx + 1.0, cy - 0.8);
+    cr.lineTo(cx + 3.2, cy + 1.2);
+    cr.lineTo(cx + 1.0, cy + 3.2);
+    cr.stroke();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2282,11 +2331,29 @@ MintIsland.prototype = {
 
         let body = box(false, "width: " + SHELL_INNER_W + "px; height: " + BODY_HEIGHT + "px; spacing: " + GAP + "px;");
 
-        // Coluna esquerda: Avatar animado + ondas + controle de microfone
-        let leftW = 252;
-        let leftInner = leftW - 28;
-        let avatarCard = exactCard(leftW, BODY_HEIGHT, 14, 22, THEME.cardBg, "spacing: 8px;");
+        // ── Coluna esquerda (246×408, pad 16 → inner 214×376) ──
+        let leftW = 246;
+        let leftPad = 16;
+        let leftInner = leftW - leftPad * 2;
+        let avatarCard = exactCard(leftW, BODY_HEIGHT, leftPad, 22, THEME.cardBg, "spacing: 0px;");
 
+        // Linha superior alinhada ao header da direita (28px)
+        let statusBar = new St.Bin({ width: leftInner, height: 28, x_align: St.Align.MIDDLE, y_align: St.Align.MIDDLE });
+        let statusPill = box(false, "padding: 3px 10px; border-radius: 11px; background-color: #202024; border: 1px solid rgba(255,255,255,0.05); spacing: 6px;");
+        statusPill.set_y_align(Clutter.ActorAlign.CENTER);
+        let dot = new St.Widget({ width: 6, height: 6 });
+        dot.set_y_align(Clutter.ActorAlign.CENTER);
+        dot.set_style("border-radius: 3px; background-color: " + THEME.textMuted + ";");
+        let statusLbl = label("INICIANDO", 10, THEME.textSecondary, "bold");
+        statusLbl.set_y_align(Clutter.ActorAlign.CENTER);
+        statusPill.add_child(dot);
+        statusPill.add_child(statusLbl);
+        statusBar.set_child(statusPill);
+        avatarCard.add_child(statusBar);
+
+        avatarCard.add_child(new St.Widget({ width: 1, height: 6 }));
+
+        // Palco do avatar (214×214)
         let avatarArea = drawingArea(leftInner, 214, (cr, aw, ah) => {
             drawChronoAvatar(cr, aw, ah, {
                 state: this._aiState,
@@ -2301,23 +2368,33 @@ MintIsland.prototype = {
         avatarArea.set_x_align(Clutter.ActorAlign.CENTER);
         avatarCard.add_child(avatarArea);
 
-        let waveArea = drawingArea(leftInner, 34, (cr, ww, wh) => {
+        avatarCard.add_child(new St.Widget({ width: 1, height: 8 }));
+
+        // Equalizador monocromático minimalista (214×26)
+        let waveArea = drawingArea(leftInner, 26, (cr, ww, wh) => {
             drawAudioWave(cr, ww, wh, this._aiSmoothRms, this._aiPhase, this._aiState);
         });
         waveArea.set_x_align(Clutter.ActorAlign.CENTER);
         avatarCard.add_child(waveArea);
 
-        let statusLbl = label("Iniciando Chrono…", 11, THEME.textSecondary, "bold", { align: "center", width: leftInner, ellipsize: true });
-        avatarCard.add_child(statusLbl);
+        avatarCard.add_child(new St.Widget({ width: 1, height: 6 }));
 
+        // Micro-dica discreta (16px)
+        let hintLbl = label("Espaço falar · Esc fechar", 10, THEME.textMuted, "normal", { align: "center", width: leftInner, ellipsize: true });
+        avatarCard.add_child(hintLbl);
+
+        // Espaçador flexível alinha o botão inferior exatamente na mesma linha do composer da direita!
+        avatarCard.add_child(new St.Widget({ y_expand: true }));
+
+        // Botão de voz (exatamente 176×38px externos, content-box respeitado)
         let micBtn = new St.Button({ reactive: true, can_focus: false });
         micBtn.set_x_align(Clutter.ActorAlign.CENTER);
-        micBtn.set_style("width: 176px; height: 38px; border-radius: 19px; background-color: " + THEME.controlBg + "; border: 0; padding: 0 14px;");
-        let micRow = box(false, "spacing: 8px;");
+        micBtn.set_style("width: 174px; height: 36px; border-radius: 19px; background-color: #26262a; border: 1px solid rgba(255,255,255,0.07); padding: 0;");
+        let micRow = box(false, "spacing: 7px;");
         micRow.set_x_align(Clutter.ActorAlign.CENTER);
         micRow.set_y_align(Clutter.ActorAlign.CENTER);
-        let micIcon = drawingArea(18, 18, (cr, iw, ih) => {
-            let active = this._aiState === "listening" || this._aiState === "speaking";
+        let micIcon = drawingArea(16, 16, (cr, iw, ih) => {
+            let active = this._aiState === "listening" || this._aiState === "speaking" || this._aiState === "thinking" || this._aiState === "transcribing" || this._aiState === "acting" || this._aiState === "draining";
             drawMicIcon(cr, iw, ih, active);
         });
         let micText = label("Ouvir", 12, THEME.textPrimary, "bold");
@@ -2328,43 +2405,43 @@ MintIsland.prototype = {
         micBtn.connect("clicked", () => this._toggleChronoMic());
         avatarCard.add_child(micBtn);
 
-        let hintLbl = label("Fale livremente · Esc fecha", 10, THEME.textMuted, "normal", { align: "center", width: leftInner });
-        avatarCard.add_child(hintLbl);
-
-        // Coluna direita: Cabeçalho + transcrição rolável + campo de texto opcional
+        // ── Coluna direita (502×408, pad 16 → inner 470×376) ──
         let rightW = SHELL_INNER_W - leftW - GAP;
         let rightPad = 16;
         let rightInner = rightW - rightPad * 2;
-        let chatCard = exactCard(rightW, BODY_HEIGHT, rightPad, 22, THEME.cardBg, "spacing: 10px;");
+        let chatCard = exactCard(rightW, BODY_HEIGHT, rightPad, 22, THEME.cardBg, "spacing: 0px;");
 
+        // Header (470×28px exatos)
         let topBar = box(false, "width: " + rightInner + "px; height: 28px; spacing: 8px;");
-        let dot = new St.Widget({ width: 8, height: 8 });
-        dot.set_y_align(Clutter.ActorAlign.CENTER);
-        dot.set_style("border-radius: 4px; background-color: " + THEME.textMuted + ";");
         let titleLbl = label("CHRONO", 11, THEME.textPrimary, "bold");
         titleLbl.set_y_align(Clutter.ActorAlign.CENTER);
 
-        // Pill dinâmico exibindo o modelo de IA ativo no momento
-        let modelPill = box(false, "padding: 3px 9px; border-radius: 10px; background-color: " + THEME.pillBg + ";");
+        let vSep = new St.Widget({ width: 1, height: 12 });
+        vSep.set_y_align(Clutter.ActorAlign.CENTER);
+        vSep.set_style("background-color: #2c2c32;");
+
+        // Badge monocromático do modelo ativo (sem emojis genéricos)
+        let modelPill = box(false, "padding: 2px 9px; border-radius: 9px; background-color: #222226; border: 1px solid rgba(255,255,255,0.06);");
         modelPill.set_y_align(Clutter.ActorAlign.CENTER);
-        let modelLbl = label("✦ Hydrogen", 10, THEME.accent, "bold", { ellipsize: true });
+        let modelLbl = label("Hydrogen", 10, THEME.textSecondary, "bold", { ellipsize: true });
         modelPill.add_child(modelLbl);
 
         let spacer = new St.Widget({ x_expand: true });
 
-        // Toggle estilo NekoDash para ligar/desligar "Chrono, acorde / dormir"
+        // Toggle monocromático NekoDash para "Chrono, acorde / dormir"
         let wakeBtn = new St.Button({ reactive: true, can_focus: false });
-        wakeBtn.set_style("padding: 3px 9px; border-radius: 11px; background-color: " + THEME.pillBg + "; border: 0;");
+        wakeBtn.set_y_align(Clutter.ActorAlign.CENTER);
+        wakeBtn.set_style("padding: 3px 9px; border-radius: 13px; background-color: #222226; border: 1px solid rgba(255,255,255,0.06);");
         let wakeRow = box(false, "spacing: 6px;");
         wakeRow.set_y_align(Clutter.ActorAlign.CENTER);
         let wakeSwitch = drawingArea(22, 12, (cr, sw, sh) => {
             let on = !!this._wakeEnabled;
             roundedRect(cr, 0.5, 0.5, sw - 1, sh - 1, (sh - 1) / 2);
-            setColor(cr, on ? [0.46, 0.84, 0.68] : THEME.rgb.track, on ? 0.95 : 1.0);
+            setColor(cr, on ? THEME.rgb.accent : THEME.rgb.track, on ? 0.95 : 1.0);
             cr.fill();
             let kx = on ? sw - 6 : 6;
             cr.newPath();
-            cr.arc(kx, sh / 2, 4.0, 0, Math.PI * 2);
+            cr.arc(kx, sh / 2, 3.8, 0, Math.PI * 2);
             setColor(cr, on ? THEME.rgb.onAccent : THEME.rgb.textSecondary, 1.0);
             cr.fill();
         });
@@ -2374,44 +2451,71 @@ MintIsland.prototype = {
         wakeRow.add_child(wakeSwitch);
         wakeRow.add_child(wakeLbl);
         wakeBtn.set_child(wakeRow);
-        attachHoverOpacity(wakeBtn, 220, 255);
+        attachHoverOpacity(wakeBtn, 224, 255);
         wakeBtn.connect("clicked", () => this._toggleWakeWord());
 
-        let newBtn = new St.Button({ reactive: true, can_focus: false });
-        newBtn.set_style("padding: 4px 10px; border-radius: 10px; background-color: " + THEME.pillBg + "; border: 0;");
-        newBtn.set_child(label("Nova", 10, THEME.textPrimary, "bold"));
-        attachHoverOpacity(newBtn, 210, 255);
-        newBtn.connect("clicked", () => this._resetChronoSession());
+        // Botão circular vetorial para nova conversa (28×28)
+        let newBtnObj = iconButton(28, 28, 14, "#242428", drawNewChatIcon, () => this._resetChronoSession(), 216);
 
-        topBar.add_child(dot);
         topBar.add_child(titleLbl);
+        topBar.add_child(vSep);
         topBar.add_child(modelPill);
         topBar.add_child(spacer);
         topBar.add_child(wakeBtn);
-        topBar.add_child(newBtn);
+        topBar.add_child(newBtnObj.button);
         chatCard.add_child(topBar);
 
+        chatCard.add_child(new St.Widget({ width: 1, height: 9 }));
+
+        // Hairline arquitetônica separando header e conversa (1px)
+        let hDiv = new St.Widget({ width: rightInner, height: 1 });
+        hDiv.set_style("background-color: #242428;");
+        chatCard.add_child(hDiv);
+
+        chatCard.add_child(new St.Widget({ width: 1, height: 8 }));
+
+        // Feed editorial de mensagens (470×282px exatos)
         let scroll = new St.ScrollView({
             width: rightInner,
-            height: 290,
+            height: 282,
             hscrollbar_policy: GtkPolicyNever(),
             vscrollbar_policy: GtkPolicyAutomatic()
         });
-        scroll.set_style("width: " + rightInner + "px; height: 290px;");
-        let msgList = box(true, "width: " + (rightInner - 6) + "px; spacing: 8px; padding: 2px 4px 4px 0;");
+        scroll.set_style("width: " + rightInner + "px; height: 282px;");
+        try {
+            let vbar = scroll.get_vscroll_bar();
+            if (vbar) vbar.set_style("width: 5px; padding: 0; margin: 0;");
+        } catch (e) {}
+
+        // content-box: 452 + padding(10+2) = 464px (deixa 6px livres para a scrollbar sem cortar bolhas!)
+        let msgList = box(true, "width: " + (rightInner - 18) + "px; spacing: 8px; padding: 4px 10px 8px 2px;");
         scroll.add_actor(msgList);
         chatCard.add_child(scroll);
 
-        let inputRow = box(false, "width: " + rightInner + "px; height: 36px; spacing: 8px;");
+        chatCard.add_child(new St.Widget({ width: 1, height: 10 }));
+
+        // Composer unificado pixel-perfect:
+        // content-box: width (450) + padL (14) + padR (4) + border (2) = 470px EXATOS!
+        //              height (28) + padT (4) + padB (4) + border (2) = 38px EXATOS!
+        let composerInnerW = rightInner - 20;
+        let composerBox = box(false,
+            "width: " + composerInnerW + "px; height: 28px;" +
+            " padding: 4px 4px 4px 14px; spacing: 8px;" +
+            " border-radius: 19px; background-color: #222226;" +
+            " border: 1px solid rgba(255,255,255,0.07);"
+        );
+
         let entry = new St.Entry({
-            hint_text: "Ou digite algo para a Chrono…",
+            hint_text: "Mensagem para a Chrono…",
             can_focus: true,
             reactive: true
         });
+        entry.set_y_align(Clutter.ActorAlign.CENTER);
+        // 414 + 8 (spacing) + 28 (sendBtn) = 450px EXATOS!
         entry.set_style(
-            "width: " + (rightInner - 62) + "px; height: 36px; padding: 0 12px;" +
-            " border-radius: 14px; background-color: " + THEME.pillBg + ";" +
-            " color: " + THEME.textPrimary + "; font-size: 12px; border: 1px solid rgba(255,255,255,0.06);"
+            "width: " + (composerInnerW - 36) + "px; padding: 0; border: 0;" +
+            " background-color: transparent; box-shadow: none;" +
+            " color: " + THEME.textPrimary + "; font-size: 12px;"
         );
         entry.connect("button-press-event", () => {
             if (this._aiFocusCallback) this._aiFocusCallback(true);
@@ -2422,15 +2526,12 @@ MintIsland.prototype = {
             this._submitChronoText();
         });
 
-        let sendBtn = new St.Button({ reactive: true, can_focus: false });
-        sendBtn.set_style("width: 54px; height: 36px; border-radius: 14px; background-color: " + THEME.accent + "; border: 0;");
-        sendBtn.set_child(label("Env", 11, THEME.onAccent, "bold", { align: "center" }));
-        attachHoverOpacity(sendBtn, 232, 255);
-        sendBtn.connect("clicked", () => this._submitChronoText());
+        let sendBtnObj = iconButton(28, 28, 14, THEME.accent, drawSendIcon, () => this._submitChronoText(), 235);
+        sendBtnObj.button.set_y_align(Clutter.ActorAlign.CENTER);
 
-        inputRow.add_child(entry);
-        inputRow.add_child(sendBtn);
-        chatCard.add_child(inputRow);
+        composerBox.add_child(entry);
+        composerBox.add_child(sendBtnObj.button);
+        chatCard.add_child(composerBox);
 
         body.add_child(avatarCard);
         body.add_child(chatCard);
@@ -2457,7 +2558,7 @@ MintIsland.prototype = {
 
         this._syncWakeToggleUi();
         this._syncModelPillUi();
-        this._appendChronoNotice("Chrono pronta sob demanda. Fale ao entrar ou digite abaixo.");
+        this._appendChronoNotice("Chrono pronta sob demanda. Fale livremente ou digite abaixo.");
         return body;
     },
 
@@ -2490,15 +2591,16 @@ MintIsland.prototype = {
         if (!this._aiViews || !this._aiViews.wakeBtn) return;
         let on = !!this._wakeEnabled;
         this._aiViews.wakeBtn.set_style(
-            "padding: 3px 9px; border-radius: 11px; border: 0;" +
-            " background-color: " + (on ? "rgba(116, 214, 174, 0.16)" : THEME.pillBg) + ";"
+            "padding: 3px 9px; border-radius: 13px; border: 1px solid " +
+            (on ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.05)") + ";" +
+            " background-color: " + (on ? "#2b2b30" : "#202024") + ";"
         );
         this._aiViews.wakeLbl.set_style(
-            "font-size: 10px; font-weight: bold; color: " + (on ? "#8ee2be" : THEME.textSecondary) + ";"
+            "font-size: 10px; font-weight: bold; color: " + (on ? THEME.textPrimary : THEME.textSecondary) + ";"
         );
         this._aiViews.wakeSwitch.queue_repaint();
         if (this._aiViews.hintLbl) {
-            this._aiViews.hintLbl.set_text(on ? '"Chrono, acorde / dormir" ativo' : "Fale livremente · Esc fecha");
+            this._aiViews.hintLbl.set_text(on ? "Chrono, acorde · dormir" : "Espaço falar · Esc fechar");
         }
     },
 
@@ -2617,24 +2719,28 @@ MintIsland.prototype = {
         if (!this._aiViews || !this._aiViews.modelLbl || !this._aiViews.modelPill) return;
         let name = this._aiModelShort || "Hydrogen";
         let low = (this._aiModelFull || name).toLowerCase();
-        let bg = THEME.pillBg;
-        let fg = THEME.accent;
+        let bg = "#222226";
+        let border = "rgba(255,255,255,0.06)";
+        let fg = THEME.textSecondary;
         if (low.indexOf("sonnet") !== -1 || low.indexOf("opus") !== -1 || low.indexOf("claude") !== -1) {
-            bg = "rgba(194, 184, 245, 0.16)";
-            fg = "#d4ccfa";
+            bg = "#2a2a30";
+            border = "rgba(216,216,220,0.16)";
+            fg = THEME.textPrimary;
         } else if (low.indexOf("carbon") !== -1 || low.indexOf("neon") !== -1) {
-            bg = "rgba(122, 166, 242, 0.16)";
-            fg = "#a8c7fa";
+            bg = "#28282e";
+            border = "rgba(216,216,220,0.14)";
+            fg = THEME.textPrimary;
         } else if (low.indexOf("local") !== -1) {
-            bg = "rgba(116, 214, 174, 0.14)";
-            fg = "#8ee2be";
+            bg = "#202024";
+            border = "rgba(255,255,255,0.08)";
+            fg = THEME.accent;
         }
         let suffix = (this._aiModelReason && this._aiModelReason !== "pronto" && this._aiModelReason !== "rápido" && this._aiModelReason !== "fixo")
             ? " · " + this._aiModelReason
             : "";
-        this._aiViews.modelPill.set_style("padding: 3px 9px; border-radius: 10px; background-color: " + bg + ";");
+        this._aiViews.modelPill.set_style("padding: 2px 9px; border-radius: 9px; background-color: " + bg + "; border: 1px solid " + border + ";");
         this._aiViews.modelLbl.set_style("font-size: 10px; font-weight: bold; color: " + fg + ";");
-        this._aiViews.modelLbl.set_text("✦ " + name + suffix);
+        this._aiViews.modelLbl.set_text(name + suffix);
     },
 
     _handleChronoEvent: function(ev) {
@@ -2726,25 +2832,22 @@ MintIsland.prototype = {
     _appendChronoMessage: function(role, text) {
         if (!this._aiViews || !this._aiViews.msgList || !text) return;
         let isUser = role === "user";
-        let listW = this._aiViews.rightInner - 24;
-        let maxW = Math.floor(listW * 0.84);
+        let listW = this._aiViews.rightInner - 22;
+        let maxW = Math.floor(listW * (isUser ? 0.76 : 0.84));
         let row = box(true, "width: " + listW + "px;");
-        let bubble = box(true,
-            "padding: 8px 12px; border-radius: 14px;" +
-            " background-color: " + (isUser ? THEME.pillBg : "#222226") + ";" +
-            " max-width: " + maxW + "px;"
-        );
+        let bubbleStyle = isUser
+            ? ("padding: 8px 13px; border-radius: 15px; background-color: #2c2c32; max-width: " + maxW + "px;")
+            : ("padding: 9px 13px; border-radius: 15px; background-color: #1f1f23; border: 1px solid rgba(255,255,255,0.055); max-width: " + maxW + "px;");
+        let bubble = box(true, bubbleStyle);
         bubble.set_x_align(isUser ? Clutter.ActorAlign.END : Clutter.ActorAlign.START);
 
-        let who = label(isUser ? "Você" : "Chrono", 9, isUser ? THEME.textSecondary : THEME.accent, "bold");
         let bodyLbl = new St.Label({ text: String(text) });
-        bodyLbl.set_style("font-size: 12px; color: " + THEME.textPrimary + ";");
+        bodyLbl.set_style("font-size: 12px; color: " + (isUser ? "#f0f0f5" : THEME.textPrimary) + ";");
         if (bodyLbl.clutter_text) {
             bodyLbl.clutter_text.set_line_wrap(true);
             bodyLbl.clutter_text.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR);
             bodyLbl.clutter_text.set_ellipsize(Pango.EllipsizeMode.NONE);
         }
-        bubble.add_child(who);
         bubble.add_child(bodyLbl);
         row.add_child(bubble);
         this._aiViews.msgList.add_child(row);
@@ -2754,9 +2857,16 @@ MintIsland.prototype = {
 
     _appendChronoAction: function(summary) {
         if (!this._aiViews || !this._aiViews.msgList) return;
-        let pill = box(false, "padding: 5px 10px; border-radius: 10px; background-color: rgba(242, 194, 112, 0.12);");
+        let pill = box(false,
+            "padding: 4px 10px; border-radius: 9px; spacing: 6px;" +
+            " background-color: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.05);"
+        );
         pill.set_x_align(Clutter.ActorAlign.START);
-        let lbl = label("⚙  " + summary, 10, "#e8c47a", "bold");
+        let icon = drawingArea(12, 12, drawActionIcon);
+        icon.set_y_align(Clutter.ActorAlign.CENTER);
+        let lbl = label(summary, 10, THEME.textSecondary, "normal");
+        lbl.set_y_align(Clutter.ActorAlign.CENTER);
+        pill.add_child(icon);
         pill.add_child(lbl);
         this._aiViews.msgList.add_child(pill);
         this._trimChronoMessages();
@@ -2766,7 +2876,7 @@ MintIsland.prototype = {
     _appendChronoNotice: function(text) {
         if (!this._aiViews || !this._aiViews.msgList) return;
         let lbl = new St.Label({ text: String(text) });
-        lbl.set_style("font-size: 10px; color: " + THEME.textSecondary + "; padding: 2px 4px;");
+        lbl.set_style("font-size: 10px; color: #686870; padding: 2px 4px;");
         if (lbl.clutter_text) {
             lbl.clutter_text.set_line_wrap(true);
             lbl.clutter_text.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR);
@@ -2782,25 +2892,33 @@ MintIsland.prototype = {
         let v = this._aiViews;
         let s = this._aiState;
         let map = {
-            offline:      { text: "Desligada (0 MB)",     dot: THEME.textMuted, btn: "Ativar",       active: false, badge: "sob demanda" },
-            booting:      { text: "Iniciando Chrono…",    dot: "#7aa6f2",       btn: "Aguarde…",     active: false, badge: "iniciando" },
-            idle:         { text: "Pronta para ouvir",    dot: "#74d6ae",       btn: "Ouvir",        active: false, badge: "pronta" },
-            listening:    { text: "Ouvindo você…",        dot: "#74d6ae",       btn: "Pausar",       active: true,  badge: "conversa contínua" },
-            transcribing: { text: "Entendendo fala…",     dot: "#7aa6f2",       btn: "Cancelar",     active: true,  badge: "transcrevendo" },
-            thinking:     { text: "Pensando…",            dot: "#7aa6f2",       btn: "Cancelar",     active: true,  badge: "Antigravity" },
-            acting:       { text: "Trabalhando no PC…",   dot: "#f2c270",       btn: "Cancelar",     active: true,  badge: "executando ação" },
-            speaking:     { text: "Chrono falando…",      dot: "#c2b8f5",       btn: "Interromper",  active: true,  badge: "voz PT-BR" },
-            draining:     { text: "Finalizando tarefa…",  dot: "#f2c270",       btn: "Cancelar",     active: true,  badge: "encerrando após concluir" },
-            error:        { text: "Ops! Verifique aviso", dot: "#eb6b75",       btn: "Tentar",       active: false, badge: "atenção" }
+            offline:      { text: "DESLIGADA",     dot: THEME.textMuted, btn: "Ativar",       active: false },
+            booting:      { text: "INICIANDO",     dot: THEME.textSecondary, btn: "Aguarde…", active: false },
+            idle:         { text: "PRONTA",        dot: THEME.accent,    btn: "Ouvir",        active: false },
+            listening:    { text: "OUVINDO",       dot: "#e8e8ec",       btn: "Pausar",       active: true  },
+            transcribing: { text: "ENTENDENDO",    dot: THEME.accent,    btn: "Cancelar",     active: true  },
+            thinking:     { text: "PENSANDO",      dot: THEME.accent,    btn: "Cancelar",     active: true  },
+            acting:       { text: "EXECUTANDO",    dot: "#e8e8ec",       btn: "Cancelar",     active: true  },
+            speaking:     { text: "FALANDO",       dot: "#e8e8ec",       btn: "Interromper",  active: true  },
+            draining:     { text: "FINALIZANDO",   dot: THEME.textSecondary, btn: "Cancelar", active: true  },
+            error:        { text: "ATENÇÃO",       dot: "#d97378",       btn: "Tentar",       active: false }
         };
         let info = map[s] || map.idle;
         v.statusLbl.set_text(info.text);
-        v.dot.set_style("border-radius: 4px; background-color: " + info.dot + ";");
+        v.statusLbl.set_style("font-size: 10px; font-weight: bold; color: " + (info.active ? THEME.textPrimary : THEME.textSecondary) + ";");
+        v.dot.set_style("border-radius: 3px; background-color: " + info.dot + ";");
         v.micText.set_text(info.btn);
-        v.micBtn.set_style(
-            "width: 176px; height: 38px; border-radius: 19px; border: 0; padding: 0 14px;" +
-            " background-color: " + (info.active ? THEME.accent : THEME.controlBg) + ";"
-        );
+        if (info.active) {
+            v.micBtn.set_style(
+                "width: 176px; height: 38px; border-radius: 19px; border: 0; padding: 0;" +
+                " background-color: " + THEME.accent + ";"
+            );
+        } else {
+            v.micBtn.set_style(
+                "width: 174px; height: 36px; border-radius: 19px; border: 1px solid rgba(255,255,255,0.07); padding: 0;" +
+                " background-color: #26262a;"
+            );
+        }
         v.micText.set_style("font-size: 12px; font-weight: bold; color: " + (info.active ? THEME.onAccent : THEME.textPrimary) + ";");
         v.micIcon.queue_repaint();
         v.avatarArea.queue_repaint();
