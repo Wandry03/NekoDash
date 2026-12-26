@@ -63,6 +63,7 @@ def _stream_chunk_edge_tts(
     text: str,
     voice: str,
     rate: str,
+    pitch: str,
     on_rms: Callable[[float], None] | None,
     on_audio_start: Callable[[], None] | None,
     cancel_event: threading.Event | None,
@@ -166,6 +167,8 @@ def _stream_chunk_edge_tts(
         kwargs: dict[str, str] = {"voice": voice}
         if rate:
             kwargs["rate"] = rate
+        if pitch:
+            kwargs["pitch"] = pitch
         comm = edge_tts.Communicate(text, **kwargs)
         try:
             async for ch in comm.stream():
@@ -215,6 +218,7 @@ def speak_text(
     text: str,
     voice: str = "pt-BR-ThalitaMultilingualNeural",
     rate: str = "+4%",
+    pitch: str = "",
     on_rms: Callable[[float], None] | None = None,
     cancel_event: threading.Event | None = None,
     on_audio_start: Callable[[], None] | None = None,
@@ -251,6 +255,7 @@ def speak_text(
             chunk,
             voice=voice,
             rate=rate,
+            pitch=pitch,
             on_rms=on_rms,
             on_audio_start=_first_start,
             cancel_event=cancel_event,

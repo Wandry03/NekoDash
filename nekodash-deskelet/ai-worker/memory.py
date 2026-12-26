@@ -47,6 +47,7 @@ WHISPER_MODEL=
 # - pt-BR-AntonioNeural (masculina)
 TTS_VOICE=pt-BR-ThalitaMultilingualNeural
 TTS_RATE=+4%
+TTS_PITCH=
 
 # Modelo padrão / roteamento inteligente da Chrono
 AGY_SMART_ROUTING=1
@@ -109,6 +110,7 @@ def load_config_env() -> dict[str, str]:
         "WHISPER_MODEL",
         "TTS_VOICE",
         "TTS_RATE",
+        "TTS_PITCH",
         "AGY_MODEL",
         "AGY_EFFORT",
         "AGY_MODE",

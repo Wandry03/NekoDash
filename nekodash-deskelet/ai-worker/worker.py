@@ -91,6 +91,7 @@ class ChronoWorker:
         self.config = load_config_env()
         self.tts_voice = self.config.get("TTS_VOICE") or "pt-BR-ThalitaMultilingualNeural"
         self.tts_rate = self.config.get("TTS_RATE") or "+4%"
+        self.tts_pitch = self.config.get("TTS_PITCH") or ""
         try:
             self.idle_timeout = int(self.config.get("IDLE_TIMEOUT_SEC") or "240")
         except ValueError:
@@ -234,6 +235,7 @@ class ChronoWorker:
                 text,
                 voice=self.tts_voice,
                 rate=self.tts_rate,
+                pitch=self.tts_pitch,
                 on_rms=lambda r: self._emit_rms("tts", r),
                 cancel_event=self.cancel_turn_event,
                 on_audio_start=_started,
