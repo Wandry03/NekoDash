@@ -1,4 +1,4 @@
-# NekoDash
+# NekoDash + Chrono AI
 
 > **Ilha dinâmica minimalista com a Chrono — sua assistente pessoal por voz integrada diretamente ao desktop Linux Mint (Cinnamon).** — **v1.1.0**
 
