@@ -135,9 +135,9 @@ def parse_model_switch_command(user_text: str) -> tuple[str, str] | None:
         return "Gemini Carbon (Low)", "o Gemini Carbon"
     if any(w in norm for w in ("neon",)):
         return "Gemini Neon (Low)", "o Gemini Neon"
-    if any(w in norm for w in ("helium", "helio")):
+    if any(w in norm for w in ("helium", "helio", "mais leve", "economico", "menor")):
         return "Gemini Helium (Low)", "o Gemini Helium"
-    if any(w in norm for w in ("hydrogen", "hidrogenio", "hidrogen", "mais leve", "economico", "menor")):
+    if any(w in norm for w in ("hydrogen", "hidrogenio", "hidrogen")):
         return "Gemini Hydrogen (Low)", "o Gemini Hydrogen"
     return None
 
@@ -167,8 +167,9 @@ class ModelRouter:
         self.config = config
         self._log = log_fn or (lambda _m: None)
         self.enabled = (config.get("AGY_SMART_ROUTING") or "1").strip().lower() not in {"0", "false", "no", "off"}
-        self.fast_model = (config.get("AGY_MODEL_FAST") or config.get("AGY_MODEL") or "Gemini Hydrogen (Low)").strip()
-        self.smart_model = (config.get("AGY_MODEL_SMART") or "Claude Sonnet 5.5 (Low)").strip()
+        self.default_model = (config.get("AGY_MODEL") or "Claude Sonnet 5.5 (Low)").strip()
+        self.fast_model = (config.get("AGY_MODEL_FAST") or "Gemini Helium (Low)").strip()
+        self.smart_model = (config.get("AGY_MODEL_SMART") or self.default_model or "Claude Sonnet 5.5 (Low)").strip()
         self.smart_fallback = (config.get("AGY_MODEL_SMART_FALLBACK") or "Gemini Carbon (Low)").strip()
         try:
             self.low_threshold = max(5, min(60, int(config.get("AGY_QUOTA_LOW_THRESHOLD") or "25")))
@@ -256,21 +257,31 @@ class ModelRouter:
             return self.manual_model, "manual", q
 
         if not self.enabled:
-            return self.fast_model, "fixo", q
+            return self.default_model, "fixo", q
 
         complexity = classify_complexity(user_text)
         g_low = q.valid and q.gemini_min < self.low_threshold
-        c_ok = (not q.valid) or q.claude_min >= 20
+        c_low = q.valid and q.claude_min < self.low_threshold
+        claude_is_default = "claude" in self.default_model.lower()
 
+        if claude_is_default:
+            # Claude como padrão enquanto a cota Claude estiver saudável
+            if not c_low:
+                return self.default_model, ("tarefa complexa" if complexity == "complex" else "padrão"), q
+            # Cota Claude baixa -> desvia automaticamente para Gemini (Carbon para complexas, Helium para rápidas)
+            if complexity == "complex" and not g_low:
+                return self.smart_fallback, "economia Claude", q
+            return self.fast_model, ("modo economia" if g_low else "economia Claude"), q
+
+        # Caso o usuário tenha configurado um modelo Gemini como padrão
+        c_ok = not c_low
         if complexity == "complex":
             if c_ok and "claude" in self.smart_model.lower():
                 return self.smart_model, "tarefa complexa", q
             if not g_low:
                 return self.smart_fallback, "tarefa complexa", q
-            # Ambas as cotas baixas: economiza com o menor modelo
             return self.fast_model, "modo economia", q
 
-        # Tarefa simples
         if g_low and c_ok and "claude" in self.smart_model.lower():
             return self.smart_model, "economia Gemini", q
         if g_low:

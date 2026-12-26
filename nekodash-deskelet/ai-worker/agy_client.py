@@ -150,7 +150,7 @@ class AgyClient:
     def __init__(
         self,
         system_prompt_path: Path,
-        model: str = "Gemini Hydrogen (Low)",
+        model: str = "Claude Sonnet 5.5 (Low)",
         effort: str = "",
         mode: str = "auto",
         conversation_id: str = "",

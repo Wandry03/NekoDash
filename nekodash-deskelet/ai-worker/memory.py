@@ -51,11 +51,11 @@ TTS_PITCH=
 
 # Modelo padrão / roteamento inteligente da Chrono
 AGY_SMART_ROUTING=1
-AGY_MODEL_FAST=Gemini Hydrogen (Low)
+AGY_MODEL=Claude Sonnet 5.5 (Low)
 AGY_MODEL_SMART=Claude Sonnet 5.5 (Low)
+AGY_MODEL_FAST=Gemini Helium (Low)
 AGY_MODEL_SMART_FALLBACK=Gemini Carbon (Low)
 AGY_QUOTA_LOW_THRESHOLD=25
-AGY_MODEL=Gemini Hydrogen (Low)
 AGY_EFFORT=
 
 # Modo de chamada ao agy: auto (tenta stream persistente e faz fallback por turno), stream ou turn

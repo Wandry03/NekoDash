@@ -1480,9 +1480,9 @@ MintIsland.prototype = {
         this._aiFocusCallback = null;
         this._wakeApi = null;
         this._wakeEnabled = false;
-        this._aiModelShort = "Hydrogen";
+        this._aiModelShort = "Sonnet 5.5";
         this._aiModelReason = "";
-        this._aiModelFull = "Gemini Hydrogen (Low)";
+        this._aiModelFull = "Claude Sonnet 5.5 (Low)";
 
         DATA_CACHE.activePanel = this;
 
@@ -2479,7 +2479,7 @@ MintIsland.prototype = {
         // Badge monocromático do modelo ativo (sem emojis genéricos)
         let modelPill = box(false, "padding: 2px 9px; border-radius: 9px; background-color: #222226; border: 1px solid rgba(255,255,255,0.06);");
         modelPill.set_y_align(Clutter.ActorAlign.CENTER);
-        let modelLbl = label("Hydrogen", 10, THEME.textSecondary, "bold", { ellipsize: true });
+        let modelLbl = label("Sonnet 5.5", 10, THEME.textSecondary, "bold", { ellipsize: true });
         modelPill.add_child(modelLbl);
 
         let spacer = new St.Widget({ x_expand: true });
@@ -2773,7 +2773,7 @@ MintIsland.prototype = {
 
     _syncModelPillUi: function() {
         if (!this._aiViews || !this._aiViews.modelLbl || !this._aiViews.modelPill) return;
-        let name = this._aiModelShort || "Hydrogen";
+        let name = this._aiModelShort || "Sonnet 5.5";
         let low = (this._aiModelFull || name).toLowerCase();
         let bg = "#222226";
         let border = "rgba(255,255,255,0.06)";
@@ -2791,7 +2791,7 @@ MintIsland.prototype = {
             border = "rgba(255,255,255,0.08)";
             fg = THEME.accent;
         }
-        let suffix = (this._aiModelReason && this._aiModelReason !== "pronto" && this._aiModelReason !== "rápido" && this._aiModelReason !== "fixo")
+        let suffix = (this._aiModelReason && this._aiModelReason !== "pronto" && this._aiModelReason !== "rápido" && this._aiModelReason !== "fixo" && this._aiModelReason !== "padrão")
             ? " · " + this._aiModelReason
             : "";
         this._aiViews.modelPill.set_style("padding: 2px 9px; border-radius: 9px; background-color: " + bg + "; border: 1px solid " + border + ";");

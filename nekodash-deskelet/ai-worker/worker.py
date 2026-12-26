@@ -104,7 +104,7 @@ class ChronoWorker:
         self.router = ModelRouter(self.config, log_fn=log_debug)
         self.agy = AgyClient(
             system_prompt_path=SYSTEM_PROMPT_PATH,
-            model=self.router.fast_model,
+            model=self.router.default_model,
             effort=self.config.get("AGY_EFFORT", ""),
             mode=self.config.get("AGY_MODE", "auto"),
             conversation_id=load_today_conversation_id(),
